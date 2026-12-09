@@ -30,7 +30,6 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
 - Install and enable new social providers via web panel (recommended for exploration/initial setup only)
 - Queue management via [Laravel Horizon](https://laravel.com/docs/10.x/horizon)
 - WebSocket support via [Laravel Reverb](https://laravel.com/docs/10.x/reverb)
-- High-performance application server support via [Laravel Octane](https://laravel.com/docs/10.x/octane)
 
 ## Tech Stack
 
@@ -39,7 +38,6 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
 - **Styling**: Tailwind CSS
 - **Queue**: Laravel Horizon with Redis
 - **WebSockets**: Laravel Reverb
-- **Application Server**: Laravel Octane (RoadRunner)
 
 ## Prerequisites
 
