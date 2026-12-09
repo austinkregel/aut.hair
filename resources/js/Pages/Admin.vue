@@ -116,7 +116,7 @@ export default {
   },
   computed: {
     user() {
-      return this.$attrs.user;
+      return this.$page.props.auth.user;
     },
     activityItems() {
       return this.$attrs.activityItems.data

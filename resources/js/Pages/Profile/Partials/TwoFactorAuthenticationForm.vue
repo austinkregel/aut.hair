@@ -26,7 +26,7 @@ const confirmationForm = useForm('two factor auth form', {
 });
 
 const twoFactorEnabled = computed(
-    () => ! enabling.value && usePage().props.user?.two_factor_enabled,
+    () => ! enabling.value && usePage().props.auth.user?.two_factor_enabled,
 );
 
 watch(twoFactorEnabled, () => {

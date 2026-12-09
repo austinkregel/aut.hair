@@ -5,8 +5,8 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
 ## Features
 
 ### Authentication & Authorization
-- **OAuth2 Server** via [Laravel Passport](https://laravel.com/docs/10.x/passport)
-- **OAuth2 Client** via [Laravel Socialite](https://laravel.com/docs/10.x/socialite)
+- **OAuth2 Server** via [Laravel Passport](https://laravel.com/docs/12.x/passport)
+- **OAuth2 Client** via [Laravel Socialite](https://laravel.com/docs/12.x/socialite)
 - **OpenID Connect Core 1.0** compliant implementation
   - Authorization Code flow with PKCE (S256 required)
   - Refresh token support
@@ -28,12 +28,12 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
 
 ### Additional Features
 - Install and enable new social providers via web panel (recommended for exploration/initial setup only)
-- Queue management via [Laravel Horizon](https://laravel.com/docs/10.x/horizon)
-- WebSocket support via [Laravel Reverb](https://laravel.com/docs/10.x/reverb)
+- Queue management via [Laravel Horizon](https://laravel.com/docs/12.x/horizon)
+- WebSocket support via [Laravel Reverb](https://laravel.com/docs/12.x/reverb)
 
 ## Tech Stack
 
-- **Backend**: Laravel 10.x, PHP 8.1+
+- **Backend**: Laravel 12.x, PHP 8.2+
 - **Frontend**: Vue 3, Inertia.js, Vite
 - **Styling**: Tailwind CSS
 - **Queue**: Laravel Horizon with Redis
@@ -43,7 +43,7 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
 
 Aut.hair is built with Laravel Sail and can be hosted on any server that meets the following requirements:
 
-- PHP ^8.1
+- PHP ^8.2
 - Composer
 - Node.js >= 16 (recommended: 18+)
 - NPM

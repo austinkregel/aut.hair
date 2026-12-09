@@ -15,6 +15,9 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         Passport::ignoreRoutes();
+        // Passport 12 turns the password grant off by default; Passport 11 had it on,
+        // and aut.hair still issues tokens through it.
+        Passport::enablePasswordGrant();
         $this->app->bind(KeyRepositoryContract::class, KeyRepository::class);
     }
 
