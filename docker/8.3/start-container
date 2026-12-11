@@ -9,7 +9,10 @@ if [ ! -d /.composer ]; then
 fi
 
 php artisan optimize:clear
-php artisan optimize
+# Events stay uncached: the admin panel enables and disables social providers by
+# editing app/Providers/EventServiceProvider.php, and a cached event list would hide
+# that change until the next restart.
+php artisan optimize --except=events
 
 if [ $# -gt 0 ]; then
     exec gosu $WWWUSER "$@"
