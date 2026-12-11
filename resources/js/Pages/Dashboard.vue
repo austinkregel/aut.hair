@@ -119,7 +119,6 @@ function prettyDate(date) {
 }
 const {
     currentTeam,
-    user,
     activityItems,
     users_count,
     clients_count,
@@ -128,7 +127,6 @@ const {
     creationItems
 } = defineProps({
     currentTeam: Object,
-    user: Object,
     activityItems: Object,
     creationItems: Object,
     users_count: Number,

@@ -45,7 +45,7 @@ Aut.hair is built with Laravel Sail and can be hosted on any server that meets t
 
 - PHP ^8.2
 - Composer
-- Node.js >= 16 (recommended: 18+)
+- Node.js ^20.19 or >= 22.12 (the Docker image uses 22)
 - NPM
 - MySQL >= 8.0 (or MariaDB equivalent; technically optional if configured for SQLite)
 - Redis (optional, but recommended for queues and caching)
@@ -62,7 +62,7 @@ On a *nix system, you can use the following commands to install dependencies and
 bin/sail up -d
 
 # Install Node.js dependencies
-npm install
+npm ci
 
 # Build frontend assets
 npm run build
@@ -125,7 +125,7 @@ PHPUNIT_DISABLE_RESULT_CACHE=1 bin/sail phpunit --filter TestName
 npm run build
 ```
 
-This will build both client and SSR assets.
+This builds the client assets into `public/build`.
 
 ## Configuration
 

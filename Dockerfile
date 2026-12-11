@@ -99,6 +99,6 @@ RUN test -n "$VITE_REVERB_APP_KEY" -a -n "$VITE_REVERB_HOST" || { \
       exit 1; \
     }
 
-RUN npm install && npm run build && rm -rf node_modules && rm -rf /tmp/*
+RUN npm ci && npm run build && rm -rf node_modules && rm -rf /tmp/*
 
 ENTRYPOINT ["start-container"]

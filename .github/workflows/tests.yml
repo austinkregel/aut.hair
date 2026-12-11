@@ -38,12 +38,16 @@ jobs:
           php artisan key:generate
           php artisan passport:keys
 
-      - name: Install NPM
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build front end
         run: |
-          curl https://lazy.build/nodejs@ubuntu:18 | sudo bash
-          sudo npm install --global yarn
-          yarn
-          yarn run build
+          npm ci
+          npm run build
 
       - name: Execute tests
         run: vendor/bin/phpunit
