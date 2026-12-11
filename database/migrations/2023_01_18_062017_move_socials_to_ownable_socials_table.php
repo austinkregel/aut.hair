@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::table('socials', function (Blueprint $table) {
             $table->renameColumn('user_id', 'ownable_id');
-            $table->string('ownable_type')->index()->after('user_id');
+            $table->string('ownable_type')->index()->after('ownable_id');
         });
     }
 
