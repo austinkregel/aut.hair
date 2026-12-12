@@ -82,6 +82,8 @@ docker run -d --name aut-hair -p 80:8000 -v /-/aut.hair/.env:/var/www/html/.env 
 
 **Note**: You'll need to create an `.env` file with the necessary environment variables.
 
+Release images are tagged with their version (for example `ghcr.io/austinkregel/aut.hair:v1.8.1`), with their short commit, and with `latest`. Use a version to stay on a known release.
+
 ### Post-Installation
 
 After installation, you may need to run:

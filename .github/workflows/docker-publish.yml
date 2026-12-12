@@ -24,9 +24,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GH_SECRET_TOKEN }}
 
-      - name: Extract short SHA
-        id: vars
-        run: echo "sha7=$(git rev-parse --short=7 HEAD)" >> $GITHUB_OUTPUT
+      # Run this workflow on a release tag and the image gets that version as well,
+      # e.g. v1.8.1. Run on a branch, it is tagged with the commit and latest only.
+      - name: Choose image tags
+        id: image
+        run: |
+          image=ghcr.io/austinkregel/aut.hair
+          {
+            echo "tags<<END"
+            echo "$image:latest"
+            echo "$image:$(git rev-parse --short=7 HEAD)"
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "$image:$GITHUB_REF_NAME"
+            fi
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
 
       # The Dockerfile refuses to build a bundle it cannot key, but it only gets there
       # after apt + composer + npm. Fail in seconds instead, with the fix in the message.
@@ -67,6 +79,4 @@ jobs:
             VITE_REVERB_HOST=${{ vars.REVERB_HOST }}
             VITE_REVERB_PORT=443
             VITE_REVERB_SCHEME=https
-          tags: |
-            ghcr.io/austinkregel/aut.hair:latest
-            ghcr.io/austinkregel/aut.hair:${{ steps.vars.outputs.sha7 }}
+          tags: ${{ steps.image.outputs.tags }}
