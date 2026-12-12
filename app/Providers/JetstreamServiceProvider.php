@@ -9,9 +9,11 @@ use App\Actions\Jetstream\DeleteUser;
 use App\Actions\Jetstream\InviteTeamMember;
 use App\Actions\Jetstream\RemoveTeamMember;
 use App\Actions\Jetstream\UpdateTeamName;
+use App\Http\Controllers\UserProfileController;
 use App\Models\Token;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Jetstream\Http\Controllers\Inertia\UserProfileController as JetstreamUserProfileController;
 use Laravel\Jetstream\Jetstream;
 use Laravel\Passport\Passport;
 
@@ -20,7 +22,11 @@ class JetstreamServiceProvider extends ServiceProvider
     /**
      * Register any application services.
      */
-    public function register(): void {}
+    public function register(): void
+    {
+        // Jetstream's own route for the profile then uses ours.
+        $this->app->bind(JetstreamUserProfileController::class, UserProfileController::class);
+    }
 
     /**
      * Bootstrap any application services.

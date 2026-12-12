@@ -167,6 +167,9 @@ the requests themselves, such as a device without a browser:
 
 `tests/Feature/TrustedAppsTest.php` runs this from start to finish.
 
+Profile → Browser Sessions names a client by its `User-Agent`. To show a client that is
+not a browser by name, add it to `app/Services/Agent.php`.
+
 ## Trusted apps
 
 Signing in to an app normally stops at the "Authorize your account" screen. An
