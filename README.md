@@ -16,6 +16,7 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
   - End session/logout support
   - Discovery endpoint (`/.well-known/openid-configuration`)
 - **2FA** via [Laravel Jetstream](https://jetstream.laravel.com/features/two-factor-authentication.html)
+- **Security keys** (WebAuthn, including older U2F-only keys): sign in with an email and a touch
 - Toggleable user registration and login
 - LDAP/Active Directory integration (WIP) via [LdapRecord](https://ldaprecord.com/)
 
@@ -138,6 +139,29 @@ Key configuration areas:
 - **LDAP**: Configure in `config/ldap.php` (WIP)
 - **Queue**: Configure Horizon dashboard and workers
 - **WebSockets**: Configure in `config/reverb.php`
+
+## Security keys
+
+People add and remove hardware keys under Profile → Security Keys. Both need the account
+password. A key signs in with the account's email and a touch: no password, PIN or
+two-factor code is asked for, so whoever holds the key can sign in as its owner. That
+also lets U2F-only keys, which have no PIN, work.
+
+Keys are tied to the host in `APP_URL`, and answers are accepted only from that exact
+address. Changing the host means registering every key again. Browsers allow security
+keys only over HTTPS or on `localhost`.
+
+The login page has no security key button. Signing in with a key is for clients that make
+the requests themselves, such as a device without a browser:
+
+1. Open the app's sign-in address and follow the redirects to `/login`, keeping cookies.
+2. `GET /passkeys/login/options?email=<email>` returns `options`: a challenge and the keys
+   that may answer it. An email with no keys gets made-up ones, so the answer does not
+   show who has an account.
+3. Have the key sign the challenge, with `APP_URL` as the origin.
+4. `POST /passkeys/login` with `{"credential": ...}` as JSON, and the `XSRF-TOKEN` cookie's
+   URL-decoded value in the `X-XSRF-TOKEN` header. The answer is `{"redirect": ...}`.
+5. Follow that address back to the app.
 
 ## Forward Auth (protecting containerized apps)
 

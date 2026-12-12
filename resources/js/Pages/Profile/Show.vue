@@ -3,12 +3,14 @@ import AppLayout from '@/Layouts/AppLayout.vue';
 import DeleteUserForm from '@/Pages/Profile/Partials/DeleteUserForm.vue';
 import JetSectionBorder from '@/Components/SectionBorder.vue';
 import LogoutOtherBrowserSessionsForm from '@/Pages/Profile/Partials/LogoutOtherBrowserSessionsForm.vue';
+import SecurityKeysForm from '@/Pages/Profile/Partials/SecurityKeysForm.vue';
 import TwoFactorAuthenticationForm from '@/Pages/Profile/Partials/TwoFactorAuthenticationForm.vue';
 import UpdatePasswordForm from '@/Pages/Profile/Partials/UpdatePasswordForm.vue';
 import UpdateProfileInformationForm from '@/Pages/Profile/Partials/UpdateProfileInformationForm.vue';
 
 defineProps({
     confirmsTwoFactorAuthentication: Boolean,
+    securityKeys: Array,
     sessions: Array,
 });
 </script>
@@ -43,6 +45,10 @@ defineProps({
 
                     <JetSectionBorder />
                 </div>
+
+                <SecurityKeysForm :security-keys="securityKeys" class="mt-10 sm:mt-0" />
+
+                <JetSectionBorder />
 
                 <LogoutOtherBrowserSessionsForm :sessions="sessions" class="mt-10 sm:mt-0" />
 
