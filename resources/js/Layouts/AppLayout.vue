@@ -69,6 +69,9 @@ onMounted(() => {
                                 <JetNavLink :href="route('admin.forward-auth')" :active="route().current('admin.forward-auth')">
                                     Forward Auth
                                 </JetNavLink>
+                                <JetNavLink :href="route('admin.trusted-apps')" :active="route().current('admin.trusted-apps')">
+                                    Trusted Apps
+                                </JetNavLink>
 
                             </div>
                         </div>
@@ -244,6 +247,10 @@ onMounted(() => {
 
                         <JetResponsiveNavLink :href="route('admin.forward-auth')" :active="route().current('admin.forward-auth')">
                             Forward Auth
+                        </JetResponsiveNavLink>
+
+                        <JetResponsiveNavLink :href="route('admin.trusted-apps')" :active="route().current('admin.trusted-apps')">
+                            Trusted Apps
                         </JetResponsiveNavLink>
                     </div>
 

@@ -163,6 +163,16 @@ the requests themselves, such as a device without a browser:
    URL-decoded value in the `X-XSRF-TOKEN` header. The answer is `{"redirect": ...}`.
 5. Follow that address back to the app.
 
+`tests/Feature/TrustedAppsTest.php` runs this from start to finish.
+
+## Trusted apps
+
+Signing in to an app normally stops at the "Authorize your account" screen. An
+administrator (an email listed in `ADMIN_EMAIL_ADDRESSES`) can mark an app as trusted at
+`/user/admin/trusted-apps` to skip it, which a device without a browser needs. A person
+still has to belong to a team with access to the app. Changing a trusted app's redirect
+address removes the trust.
+
 ## Forward Auth (protecting containerized apps)
 
 aut.hair can protect any containerized app behind a reverse proxy without the app

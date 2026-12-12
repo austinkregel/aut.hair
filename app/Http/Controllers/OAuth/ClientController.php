@@ -95,6 +95,9 @@ class ClientController extends Controller
         $client->forceFill([
             'name' => $validated['name'],
             'redirect' => $validated['redirect'],
+            // An administrator trusted the app at its old address. Without this, a team
+            // owner could point it elsewhere and receive sign-ins nobody agreed to.
+            'first_party' => $client->getAttribute('first_party') && $validated['redirect'] === $client->redirect,
             // Passport models confidential clients by having a secret; public clients have a null secret.
             'secret' => $isConfidential ? ($client->secret ?: Str::random(40)) : null,
             'personal_access_client' => false,
