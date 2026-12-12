@@ -1,18 +1,17 @@
 {
     "private": true,
     "scripts": {
-        "dev": "npx vite",
-        "build": "npx vite build && vite build --ssr && npx vite build && npx vite build --ssr --ssr"
+        "dev": "vite",
+        "build": "vite build"
     },
     "type": "module",
     "devDependencies": {
         "@tailwindcss/forms": "^0.5.2",
         "@tailwindcss/typography": "^0.5.2",
-        "@vitejs/plugin-vue": "^5.2.1",
-        "@vue/server-renderer": "^3.2.31",
+        "@vitejs/plugin-vue": "^6.1.1",
         "autoprefixer": "^10.4.7",
         "axios": "^1.8.2",
-        "laravel-vite-plugin": "^1.0.0",
+        "laravel-vite-plugin": "^3.2.1",
         "lodash": "^4.17.19",
         "postcss": "^8.4.31",
         "tailwindcss": "^3.1.0",
@@ -22,7 +21,7 @@
     "dependencies": {
         "@headlessui/vue": "^1.7.23",
         "@heroicons/vue": "^2.0.13",
-        "@inertiajs/vue3": "^1.2.0",
+        "@inertiajs/vue3": "^2.0.0",
         "dayjs": "^1.11.5",
         "laravel-echo": "^1.15.0",
         "notiwind": "^2.0.0",
@@ -32,5 +31,10 @@
         "xterm-addon-fit": "^0.7.0",
         "xterm-addon-unicode11": "^0.5.0",
         "xterm-addon-web-links": "^0.8.0"
+    },
+    "overrides": {
+        "@tailwindcss/typography": {
+            "postcss-selector-parser": "^6.1.5"
+        }
     }
 }

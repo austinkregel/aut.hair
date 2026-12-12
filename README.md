@@ -5,8 +5,8 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
 ## Features
 
 ### Authentication & Authorization
-- **OAuth2 Server** via [Laravel Passport](https://laravel.com/docs/10.x/passport)
-- **OAuth2 Client** via [Laravel Socialite](https://laravel.com/docs/10.x/socialite)
+- **OAuth2 Server** via [Laravel Passport](https://laravel.com/docs/12.x/passport)
+- **OAuth2 Client** via [Laravel Socialite](https://laravel.com/docs/12.x/socialite)
 - **OpenID Connect Core 1.0** compliant implementation
   - Authorization Code flow with PKCE (S256 required)
   - Refresh token support
@@ -28,26 +28,24 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
 
 ### Additional Features
 - Install and enable new social providers via web panel (recommended for exploration/initial setup only)
-- Queue management via [Laravel Horizon](https://laravel.com/docs/10.x/horizon)
-- WebSocket support via [Laravel Reverb](https://laravel.com/docs/10.x/reverb)
-- High-performance application server support via [Laravel Octane](https://laravel.com/docs/10.x/octane)
+- Queue management via [Laravel Horizon](https://laravel.com/docs/12.x/horizon)
+- WebSocket support via [Laravel Reverb](https://laravel.com/docs/12.x/reverb)
 
 ## Tech Stack
 
-- **Backend**: Laravel 10.x, PHP 8.1+
+- **Backend**: Laravel 12.x, PHP 8.2+
 - **Frontend**: Vue 3, Inertia.js, Vite
 - **Styling**: Tailwind CSS
 - **Queue**: Laravel Horizon with Redis
 - **WebSockets**: Laravel Reverb
-- **Application Server**: Laravel Octane (RoadRunner)
 
 ## Prerequisites
 
 Aut.hair is built with Laravel Sail and can be hosted on any server that meets the following requirements:
 
-- PHP ^8.1
+- PHP ^8.2
 - Composer
-- Node.js >= 16 (recommended: 18+)
+- Node.js ^20.19 or >= 22.12 (the Docker image uses 22)
 - NPM
 - MySQL >= 8.0 (or MariaDB equivalent; technically optional if configured for SQLite)
 - Redis (optional, but recommended for queues and caching)
@@ -64,7 +62,7 @@ On a *nix system, you can use the following commands to install dependencies and
 bin/sail up -d
 
 # Install Node.js dependencies
-npm install
+npm ci
 
 # Build frontend assets
 npm run build
@@ -127,7 +125,7 @@ PHPUNIT_DISABLE_RESULT_CACHE=1 bin/sail phpunit --filter TestName
 npm run build
 ```
 
-This will build both client and SSR assets.
+This builds the client assets into `public/build`.
 
 ## Configuration
 

@@ -49,7 +49,7 @@ class CallbackController extends Controller
                 'email' => $user->getEmail(),
                 'provider' => $provider,
                 'provider_id' => $user->getId(),
-                'expires_at' => now()->addSeconds($user->expiresIn),
+                'expires_at' => $this->expiresAt($user->expiresIn),
             ]);
 
             event(new Registered($localUser));
@@ -58,7 +58,7 @@ class CallbackController extends Controller
             auth()->login($social->ownable, true);
             $social->update([
                 'email' => $user->getEmail(),
-                'expires_at' => now()->addSeconds($user->expiresIn),
+                'expires_at' => $this->expiresAt($user->expiresIn),
             ]);
         }
 
@@ -77,5 +77,14 @@ class CallbackController extends Controller
             ->log('logged in');
 
         return redirect('/dashboard');
+    }
+
+    /**
+     * When the provider's token expires. Providers whose tokens don't expire send no
+     * expires_in, and then there is no expiry to record.
+     */
+    private function expiresAt(?int $expiresIn): ?\Illuminate\Support\Carbon
+    {
+        return $expiresIn === null ? null : now()->addSeconds($expiresIn);
     }
 }
