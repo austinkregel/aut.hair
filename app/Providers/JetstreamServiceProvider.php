@@ -10,6 +10,7 @@ use App\Actions\Jetstream\InviteTeamMember;
 use App\Actions\Jetstream\RemoveTeamMember;
 use App\Actions\Jetstream\UpdateTeamName;
 use App\Models\Token;
+use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Jetstream\Jetstream;
 use Laravel\Passport\Passport;
@@ -35,6 +36,11 @@ class JetstreamServiceProvider extends ServiceProvider
         Jetstream::removeTeamMembersUsing(RemoveTeamMember::class);
         Jetstream::deleteTeamsUsing(DeleteTeam::class);
         Jetstream::deleteUsersUsing(DeleteUser::class);
+
+        Jetstream::inertia()->whenRendering('Profile/Show', fn (Request $request, array $data) => array_merge($data, [
+            'securityKeys' => $request->user()->passkeys()->latest('id')->get(['id', 'name', 'last_used_at', 'created_at'])
+                ->map->only(['id', 'name', 'last_used_at', 'created_at']),
+        ]));
     }
 
     /**

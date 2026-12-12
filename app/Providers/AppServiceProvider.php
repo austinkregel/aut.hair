@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\OAuthClient;
 use App\Repositories\KeyRepository;
 use App\Repositories\KeyRepositoryContract;
 use Illuminate\Support\ServiceProvider;
@@ -18,6 +19,7 @@ class AppServiceProvider extends ServiceProvider
         // Passport 12 turns the password grant off by default; Passport 11 had it on,
         // and aut.hair still issues tokens through it.
         Passport::enablePasswordGrant();
+        Passport::useClientModel(OAuthClient::class);
         $this->app->bind(KeyRepositoryContract::class, KeyRepository::class);
     }
 

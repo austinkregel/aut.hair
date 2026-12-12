@@ -61,6 +61,11 @@ Route::middleware([config('jetstream.auth_session'), 'verified', App\Http\Middle
     Route::get('/user/admin', Controllers\Settings\AdminController::class)->name('admin');
     Route::get('/user/admin/chromeos-devices', Controllers\Settings\ChromeosDeviceController::class)->name('admin.chromeos-devices');
 
+    Route::get('/user/admin/trusted-apps', [Controllers\Settings\TrustedAppsController::class, 'index'])
+        ->name('admin.trusted-apps');
+    Route::put('/user/admin/trusted-apps/{client}', [Controllers\Settings\TrustedAppsController::class, 'update'])
+        ->name('admin.trusted-apps.update');
+
     // Forward-auth approval queue (Option A/B lifecycle). Admin-only via OnlyHost.
     Route::get('/user/admin/forward-auth', [Controllers\ForwardAuth\ForwardAuthAppController::class, 'page'])
         ->name('admin.forward-auth');

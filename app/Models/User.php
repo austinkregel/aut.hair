@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Fortify\Contracts\PasskeyUser;
+use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Jetstream\HasProfilePhoto;
 use Laravel\Jetstream\HasTeams;
@@ -21,9 +23,9 @@ use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\CausesActivity;
 use Spatie\Activitylog\Traits\LogsActivity;
 
-class User extends Authenticatable implements CrudContract, LdapAuthenticatable, MustVerifyEmail, Owner
+class User extends Authenticatable implements CrudContract, LdapAuthenticatable, MustVerifyEmail, Owner, PasskeyUser
 {
-    use AuthenticatesWithLdap, HasFactory, HasProfilePhoto, HasTeams, Notifiable;
+    use AuthenticatesWithLdap, HasFactory, HasProfilePhoto, HasTeams, Notifiable, PasskeyAuthenticatable;
     use CausesActivity, HasApiTokens, LogsActivity, TwoFactorAuthenticatable {
         createToken as createPassportToken;
     }
