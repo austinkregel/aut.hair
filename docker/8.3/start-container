@@ -17,5 +17,10 @@ php artisan optimize --except=events
 if [ $# -gt 0 ]; then
     exec gosu $WWWUSER "$@"
 else
+    # Bring the database up to this release before serving from it. With nothing to do
+    # this changes nothing. If it fails (the database may still be starting) the
+    # container stops, and its restart policy tries again.
+    php artisan migrate --force || exit 1
+
     exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf
 fi

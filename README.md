@@ -85,6 +85,8 @@ docker run -d --name aut-hair -p 80:8000 -v /-/aut.hair/.env:/var/www/html/.env 
 
 Release images are tagged with their version (for example `ghcr.io/austinkregel/aut.hair:v1.8.1`), with their short commit, and with `latest`. Use a version to stay on a known release.
 
+Started without a command, the container runs the pending database migrations before it serves anything, so upgrading is a matter of starting the new image. If a migration fails, or the database isn't reachable yet, the container stops with an error; give it a restart policy such as `--restart on-failure` so that it tries again. Started with a command, as above, it leaves the database alone: run `php artisan migrate --force` yourself.
+
 ### Post-Installation
 
 After installation, you may need to run:
@@ -93,7 +95,7 @@ After installation, you may need to run:
 # Generate application key (if not already set)
 bin/sail artisan key:generate
 
-# Run database migrations
+# Run database migrations (the container also runs them when it starts)
 bin/sail artisan migrate
 
 # Install Passport (OAuth2 server)
