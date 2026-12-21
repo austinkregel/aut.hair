@@ -43,21 +43,26 @@ Route::middleware(\Laravel\Passport\Http\Middleware\CheckClientCredentials::clas
     ->get('machine-info', MachineInfoController::class)
     ->name('oidc.machine_info');
 
-// OAuth 2.0 Dynamic Client Registration (RFC 7591). The caller presents an
-// initial access token: a client_credentials token carrying the
-// `client-registration` scope. Registered clients belong to the caller's team.
-Route::post('oauth/register', [DynamicClientRegistrationController::class, 'store'])
-    ->middleware(['oidc.blacklist', AuthenticateInitialAccessToken::class])
-    ->name('oauth.register');
+// OAuth 2.0 Dynamic Client Registration, limited per IP address by the
+// `oauth-register` rate limiter (RouteServiceProvider). A request is counted
+// before AuthenticateInitialAccessToken or the controller checks its token.
+Route::middleware('throttle:oauth-register')->group(function () {
+    // Registration (RFC 7591). The caller presents an initial access token: a
+    // client_credentials token carrying the `client-registration` scope.
+    // Registered clients belong to the caller's team.
+    Route::post('oauth/register', [DynamicClientRegistrationController::class, 'store'])
+        ->middleware(['oidc.blacklist', AuthenticateInitialAccessToken::class])
+        ->name('oauth.register');
 
-// Client configuration endpoint (RFC 7592), authorized by the registration
-// access token returned at registration.
-Route::get('oauth/register/{client_id}', [DynamicClientRegistrationController::class, 'show'])
-    ->name('oauth.register.show');
-Route::put('oauth/register/{client_id}', [DynamicClientRegistrationController::class, 'update'])
-    ->name('oauth.register.update');
-Route::delete('oauth/register/{client_id}', [DynamicClientRegistrationController::class, 'destroy'])
-    ->name('oauth.register.destroy');
+    // Client configuration endpoint (RFC 7592), authorized by the registration
+    // access token returned at registration.
+    Route::get('oauth/register/{client_id}', [DynamicClientRegistrationController::class, 'show'])
+        ->name('oauth.register.show');
+    Route::put('oauth/register/{client_id}', [DynamicClientRegistrationController::class, 'update'])
+        ->name('oauth.register.update');
+    Route::delete('oauth/register/{client_id}', [DynamicClientRegistrationController::class, 'destroy'])
+        ->name('oauth.register.destroy');
+});
 
 // Deploy-time forward-auth registration (Option A). A trusted machine (e.g.
 // homelab-in-a-box) upserts a protected app with a client_credentials token that
