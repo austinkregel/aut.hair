@@ -649,6 +649,26 @@ class DynamicClientRegistrationTest extends TestCase
         ])->assertUnauthorized();
     }
 
+    /**
+     * /oauth/token issues a dashboard client any scope it asks for, so narrowing
+     * its scopes in the dashboard leaves its tokens alone.
+     */
+    public function test_narrowing_a_dashboard_clients_scopes_keeps_its_tokens(): void
+    {
+        $client = $this->machineClient(['openid', 'forward-auth']);
+        $token = $this->clientCredentialsToken($client, 'openid forward-auth');
+
+        $this->actingAs($this->owner)->putJson('/oauth/clients/'.$client->id, [
+            'team_id' => $this->team->id,
+            'client_name' => 'Deploy machine',
+            'grant_types' => ['client_credentials'],
+            'scope' => 'openid',
+            'token_endpoint_auth_method' => 'client_secret_basic',
+        ])->assertOk()->assertJsonPath('scope', 'openid');
+
+        $this->withToken($token)->getJson(route('oidc.machine_info'))->assertOk();
+    }
+
     public function test_keeping_or_widening_a_clients_scopes_revokes_nothing(): void
     {
         $redirect = 'https://grafana.home.example/login/generic_oauth';
