@@ -186,10 +186,13 @@ it would at Keycloak or Ory Hydra. Discovery advertises it as `registration_endp
 
 1. **Get an initial access token.** In the dashboard, create a client for the team that
    should own the registered apps. Give it the Client Credentials grant and the
-   `client-registration` scope. Mint a token for it with that scope under machine tokens,
-   or request one at `/oauth/token`. That token is the initial access token. It expires
-   an hour after it is issued, like every client-credentials token. Revoke it there when
-   you're done with it.
+   `client-registration` scope; the registration endpoint refuses a token held by a client
+   that does not have that scope itself. Mint a token for it with that scope under machine
+   tokens, or request one at `/oauth/token`. Only the team's owner can mint a
+   `client-registration` token under machine tokens; other members get `403 access_denied`
+   and can still mint the client's other scopes. That token is the initial access token.
+   It expires an hour after it is issued, like every client-credentials token. Revoke it
+   there when you're done with it.
 2. **Register.** `POST /api/oauth/register` with `Authorization: Bearer <initial access token>`
    and RFC 7591 metadata as JSON:
 
@@ -208,11 +211,15 @@ it would at Keycloak or Ory Hydra. Discovery advertises it as `registration_endp
    `registration_access_token` and `registration_client_uri`.
 3. **Manage.** `GET`, `PUT` or `DELETE` the `registration_client_uri` with
    `Authorization: Bearer <registration access token>`. A `PUT` replaces all of the
-   metadata and must include `client_id`. A `DELETE` revokes the client, the same as
-   deleting it in the dashboard. It can no longer get or refresh tokens, and endpoints
-   behind `auth:api` (such as userinfo) reject the tokens it was issued. Machine endpoints
-   (`machine-info`, `forward-auth/apps`) still accept its client-credentials tokens until
-   they expire.
+   metadata and must include `client_id`. A `PUT` that removes any scope revokes every
+   access and refresh token the client holds, so its users sign in again with the scopes
+   it has. A `DELETE` revokes the client, the same as deleting it in the dashboard. A
+   revoked client cannot get or refresh tokens, and endpoints behind `auth:api` (such as
+   userinfo) reject the tokens it was issued. Machine endpoints (`machine-info`,
+   `forward-auth/apps`) accept its client-credentials tokens until they expire.
+
+The registration endpoint and the `registration_client_uri` endpoints share a limit of 30
+requests a minute per IP address; past it they answer `429`.
 
 Rules for registered clients:
 
@@ -228,7 +235,8 @@ Rules for registered clients:
   `offline_access`.
 - Redirect URIs must use `https`; plain `http` is accepted only for `localhost`,
   `127.0.0.1` and `[::1]`. No fragments, and no commas, because Passport stores the list
-  comma-separated.
+  comma-separated. No user name or password, whitespace, control characters or
+  backslashes, which browsers read differently from the server.
 - `token_endpoint_auth_method` is `client_secret_basic` (the default), `client_secret_post`
   or `none` for a public PKCE client. Public clients cannot use `client_credentials`.
 - Without a `client_name`, the client is named after the host of its first redirect URI
@@ -240,7 +248,8 @@ Rules for registered clients:
 
 The dashboard's client API, `/oauth/clients`, uses the same metadata names. A team owner
 there may also assign any scope aut.hair knows. A client created there is not limited to
-its scopes at `/oauth/token`.
+its scopes at `/oauth/token`. Saving a client there with fewer scopes than it had revokes
+its access and refresh tokens, the same as a `PUT` to its `registration_client_uri`.
 
 ## Forward Auth (protecting containerized apps)
 
