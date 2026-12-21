@@ -261,6 +261,88 @@ class OAuthClientsRouteTest extends TestCase
         ]);
     }
 
+    public function test_a_newline_separated_redirect_column_is_listed_as_separate_uris_and_saved_comma_separated(): void
+    {
+        $owner = User::factory()->create();
+        $team = Team::factory()->create(['user_id' => $owner->id, 'personal_team' => false]);
+        $owner->teams()->attach($team, ['role' => 'admin']);
+        $owner->switchTeam($team);
+
+        $client = Client::create([
+            'user_id' => null,
+            'team_id' => $team->id,
+            'name' => 'Newline Client',
+            'secret' => 'secret',
+            'redirect' => "https://a.example/cb\nhttps://b.example/cb",
+            'personal_access_client' => false,
+            'password_client' => false,
+            'revoked' => false,
+            'grant_types' => ['authorization_code', 'refresh_token'],
+            'scopes' => ['openid'],
+        ]);
+
+        $this->actingAs($owner);
+
+        $listed = collect($this->getJson('/oauth/clients')->assertOk()->json())
+            ->firstWhere('client_id', (string) $client->id);
+        $this->assertSame(['https://a.example/cb', 'https://b.example/cb'], $listed['redirect_uris']);
+
+        $this->putJson('/oauth/clients/'.$client->id, [
+            'team_id' => $team->id,
+            'client_name' => $listed['client_name'],
+            'redirect_uris' => $listed['redirect_uris'],
+            'grant_types' => $listed['grant_types'],
+            'scope' => $listed['scope'],
+            'token_endpoint_auth_method' => $listed['token_endpoint_auth_method'],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('oauth_clients', [
+            'id' => $client->id,
+            'redirect' => 'https://a.example/cb,https://b.example/cb',
+        ]);
+    }
+
+    /**
+     * The dashboard saves a client by sending back what it listed. Grant types
+     * outside its presets and client_secret_post are kept as they are.
+     */
+    public function test_a_listed_client_saved_back_unchanged_keeps_its_grants_and_auth_method(): void
+    {
+        $owner = User::factory()->create();
+        $team = Team::factory()->create(['user_id' => $owner->id, 'personal_team' => false]);
+        $owner->teams()->attach($team, ['role' => 'admin']);
+        $owner->switchTeam($team);
+
+        $this->actingAs($owner);
+
+        $created = $this->postJson('/oauth/clients', [
+            'team_id' => $team->id,
+            'client_name' => 'Mixed Grants',
+            'redirect_uris' => ['https://app.example.com/cb'],
+            'grant_types' => ['authorization_code', 'client_credentials'],
+            'scope' => 'openid',
+            'token_endpoint_auth_method' => 'client_secret_post',
+        ])->assertCreated();
+
+        $listed = collect($this->getJson('/oauth/clients')->assertOk()->json())
+            ->firstWhere('client_id', $created->json('client_id'));
+        $this->assertSame(['authorization_code', 'client_credentials'], $listed['grant_types']);
+        $this->assertSame('client_secret_post', $listed['token_endpoint_auth_method']);
+
+        $this->putJson('/oauth/clients/'.$listed['client_id'], [
+            'team_id' => $team->id,
+            'client_name' => $listed['client_name'],
+            'redirect_uris' => $listed['redirect_uris'],
+            'grant_types' => $listed['grant_types'],
+            'scope' => $listed['scope'],
+            'token_endpoint_auth_method' => $listed['token_endpoint_auth_method'],
+        ])
+            ->assertOk()
+            ->assertJsonPath('grant_types', ['authorization_code', 'client_credentials'])
+            ->assertJsonPath('token_endpoint_auth_method', 'client_secret_post')
+            ->assertJsonMissingPath('client_secret');
+    }
+
     public function test_invalid_metadata_is_a_validation_error_on_the_field(): void
     {
         $owner = User::factory()->create();
