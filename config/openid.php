@@ -15,8 +15,17 @@ return [
             'profile' => 'Information about your profile',
             'email' => 'Information about your email address',
             'address' => 'Information about your address',
+            // OpenID Connect's scope for long-lived access. Accepted so clients
+            // written for other providers can request it unchanged. aut.hair issues
+            // a refresh token on every authorization-code sign-in either way, so
+            // this scope changes nothing about refresh tokens.
+            'offline_access' => 'Stay connected to your account while you are away',
             'sync' => 'Release your sync-chain seed for self-hosted device sync',
             'forward-auth' => 'Register and manage forward-auth protected apps',
+            // Initial access token for RFC 7591 dynamic client registration
+            // (POST /api/oauth/register). Give it only to a client_credentials
+            // client you trust to create sign-in apps for its team.
+            'client-registration' => 'Register OAuth clients for your team',
             // 'login' => 'See your login information',
         ],
             // ChromeOS / GAIA-compat scopes — the literal Google scope strings
