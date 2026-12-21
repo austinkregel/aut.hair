@@ -431,6 +431,15 @@ class DynamicClientRegistrationTest extends TestCase
             'redirect with a fragment' => [['redirect_uris' => ['https://app.example/cb#x']], 'invalid_redirect_uri'],
             'relative redirect' => [['redirect_uris' => ['/cb']], 'invalid_redirect_uri'],
             'redirect with a comma' => [['redirect_uris' => ['https://app.example/cb?a=1,2']], 'invalid_redirect_uri'],
+            'redirect with a backslash before userinfo' => [['redirect_uris' => ['http://evil.example\\@localhost/cb']], 'invalid_redirect_uri'],
+            'redirect with a user' => [['redirect_uris' => ['https://user@good.example/cb']], 'invalid_redirect_uri'],
+            'redirect with a user and password' => [['redirect_uris' => ['https://user:secret@good.example/cb']], 'invalid_redirect_uri'],
+            'redirect with a tab' => [['redirect_uris' => ["https://app.example/c\tb"]], 'invalid_redirect_uri'],
+            'redirect with a newline in the host' => [['redirect_uris' => ["https://app.exa\nmple/cb"]], 'invalid_redirect_uri'],
+            'two redirects joined by a newline' => [['redirect_uris' => ["https://a.example/cb\nhttps://b.example/cb"]], 'invalid_redirect_uri'],
+            'redirect with a space' => [['redirect_uris' => ['https://app.example/c b']], 'invalid_redirect_uri'],
+            'redirect with a control character' => [['redirect_uris' => ["https://app.example/c\x01b"]], 'invalid_redirect_uri'],
+            'post-logout redirect with a user' => [['post_logout_redirect_uris' => ['https://user@good.example/']], 'invalid_client_metadata'],
             'no redirect for the code grant' => [['redirect_uris' => []], 'invalid_redirect_uri'],
             'client_name that is not a string' => [['client_name' => 42], 'invalid_client_metadata'],
             'no client_name and no redirect to name it after' => [['client_name' => null, 'grant_types' => ['client_credentials'], 'response_types' => [], 'redirect_uris' => []], 'invalid_client_metadata'],
@@ -546,9 +555,141 @@ class DynamicClientRegistrationTest extends TestCase
 
     public function test_clients_created_outside_dynamic_registration_have_no_configuration_endpoint(): void
     {
-        $this->withToken(Str::random(64))
-            ->getJson(route('oauth.register.show', ['client_id' => $this->deployClient->id]))
+        $registrationToken = $this->register($this->webApp())->assertCreated()->json('registration_access_token');
+        $dashboardClientUri = route('oauth.register.show', ['client_id' => $this->deployClient->id]);
+
+        $this->withToken($registrationToken)->getJson($dashboardClientUri)
+            ->assertUnauthorized()
+            ->assertJsonPath('error', 'invalid_token');
+
+        $this->withToken($registrationToken)
+            ->putJson($dashboardClientUri, $this->webApp(['client_id' => (string) $this->deployClient->id]))
             ->assertUnauthorized();
+
+        $this->withToken($registrationToken)->deleteJson($dashboardClientUri)->assertUnauthorized();
+
+        $this->deployClient->refresh();
+        $this->assertFalse($this->deployClient->revoked);
+        $this->assertSame('Deploy machine', $this->deployClient->name);
+    }
+
+    public function test_only_the_team_owner_can_mint_a_client_registration_token(): void
+    {
+        $member = User::factory()->create();
+        $this->team->users()->attach($member, ['role' => 'login']);
+
+        $mint = fn (User $user, array $scopes) => $this->actingAs($user)->postJson('/oauth/machine-tokens/generate', [
+            'client_id' => (string) $this->deployClient->id,
+            'scopes' => $scopes,
+        ]);
+
+        foreach ([['client-registration'], ['openid', 'client-registration']] as $scopes) {
+            $mint($member, $scopes)
+                ->assertForbidden()
+                ->assertJsonPath('error', 'access_denied')
+                ->assertJsonPath('error_description', 'Only the team owner can mint a "client-registration" token.');
+        }
+        $this->assertSame(0, $this->deployClient->tokens()->count());
+
+        $mint($member, ['openid'])->assertOk();
+        $mint($this->owner, ['client-registration'])->assertOk();
+    }
+
+    /**
+     * /oauth/token issues a dashboard client any scope it asks for, so the
+     * registration endpoint also checks that the client itself was given
+     * `client-registration`.
+     */
+    public function test_a_deploy_client_must_hold_the_registration_scope_itself(): void
+    {
+        foreach ([['openid'], [], null] as $scopes) {
+            $client = $this->machineClient(['openid']);
+            $client->forceFill(['scopes' => $scopes])->save();
+
+            $token = $this->clientCredentialsToken($client, 'client-registration');
+
+            $this->register($this->webApp(), $token)
+                ->assertForbidden()
+                ->assertJsonPath('error', 'insufficient_scope')
+                ->assertJsonPath('error_description', 'The client holding this token was not given the "client-registration" scope.');
+        }
+
+        $this->assertSame(4, OAuthClient::count());
+    }
+
+    /**
+     * The refresh grant reissues a refresh token's own scopes without checking
+     * the client, so narrowing a client's scopes revokes the tokens it holds.
+     */
+    public function test_narrowing_a_clients_scopes_revokes_its_access_and_refresh_tokens(): void
+    {
+        $redirect = 'https://grafana.home.example/login/generic_oauth';
+        $registered = $this->register($this->webApp(['scope' => 'openid profile email offline_access']))->assertCreated();
+        $clientId = $registered->json('client_id');
+        $secret = $registered->json('client_secret');
+
+        $tokens = $this->signIn($clientId, $secret, $redirect, 'openid profile email')
+            ->assertOk()
+            ->assertJsonStructure(['access_token', 'refresh_token']);
+
+        $this->withToken($tokens->json('access_token'))->getJson(route('oidc.userinfo'))->assertOk();
+
+        $this->withToken($registered->json('registration_access_token'))
+            ->putJson($registered->json('registration_client_uri'), $this->webApp(['client_id' => $clientId, 'scope' => 'openid']))
+            ->assertOk()
+            ->assertJsonPath('scope', 'openid');
+
+        $this->withToken($tokens->json('access_token'))->getJson(route('oidc.userinfo'))->assertUnauthorized();
+
+        $this->withoutToken()->post('/oauth/token', [
+            'grant_type' => 'refresh_token',
+            'client_id' => $clientId,
+            'client_secret' => $secret,
+            'refresh_token' => $tokens->json('refresh_token'),
+        ])->assertUnauthorized();
+    }
+
+    public function test_keeping_or_widening_a_clients_scopes_revokes_nothing(): void
+    {
+        $redirect = 'https://grafana.home.example/login/generic_oauth';
+        $registered = $this->register($this->webApp(['scope' => 'openid profile email']))->assertCreated();
+        $clientId = $registered->json('client_id');
+        $secret = $registered->json('client_secret');
+
+        $tokens = $this->signIn($clientId, $secret, $redirect, 'openid profile email')->assertOk();
+
+        foreach (['openid profile email', 'openid profile email offline_access'] as $scope) {
+            $this->withToken($registered->json('registration_access_token'))
+                ->putJson($registered->json('registration_client_uri'), $this->webApp(['client_id' => $clientId, 'scope' => $scope]))
+                ->assertOk();
+        }
+
+        $this->withToken($tokens->json('access_token'))->getJson(route('oidc.userinfo'))->assertOk();
+
+        $this->withoutToken()->post('/oauth/token', [
+            'grant_type' => 'refresh_token',
+            'client_id' => $clientId,
+            'client_secret' => $secret,
+            'refresh_token' => $tokens->json('refresh_token'),
+        ])->assertOk()->assertJsonStructure(['access_token', 'refresh_token']);
+    }
+
+    /**
+     * The four registration routes share one limit of 30 requests a minute per
+     * IP address, counted before the token is checked.
+     */
+    public function test_the_registration_endpoints_share_a_rate_limit_per_ip(): void
+    {
+        for ($i = 0; $i < 30; $i++) {
+            $this->postJson(route('oauth.register'), $this->webApp())->assertUnauthorized();
+        }
+
+        $this->postJson(route('oauth.register'), $this->webApp())->assertStatus(429);
+
+        $uri = route('oauth.register.show', ['client_id' => $this->deployClient->id]);
+        $this->getJson($uri)->assertStatus(429);
+        $this->putJson($uri, $this->webApp())->assertStatus(429);
+        $this->deleteJson($uri)->assertStatus(429);
     }
 
     public function test_an_update_must_name_the_client_and_may_not_send_server_issued_fields(): void
