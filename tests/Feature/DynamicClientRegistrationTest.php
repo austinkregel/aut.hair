@@ -235,15 +235,15 @@ class DynamicClientRegistrationTest extends TestCase
 
         $this->post('/oauth/token', $tokenRequest)->assertUnauthorized();
 
-        // Pins the behaviour the README describes: revoking a client does not revoke
-        // tokens it already holds, and client-credentials endpoints check only the
-        // token, so they keep accepting it until it expires.
+        // Revoking a client does not revoke tokens it already holds, and
+        // client-credentials endpoints check only the token, so they accept it
+        // until it expires.
         $this->withToken($accessToken)->getJson(route('oidc.machine_info'))->assertOk();
     }
 
     /**
-     * Both ways the README gives to get an initial access token: the token
-     * endpoint, and machine tokens in the dashboard.
+     * An initial access token from the token endpoint and one from the
+     * dashboard's machine tokens both last an hour.
      */
     public function test_the_initial_access_token_expires_after_an_hour(): void
     {
@@ -262,8 +262,7 @@ class DynamicClientRegistrationTest extends TestCase
 
     /**
      * A registered client holds only the scopes it was registered with, at the
-     * token endpoint too. Otherwise a client registered with "openid" could ask
-     * /oauth/token for forward-auth or client-registration and get it.
+     * token endpoint too.
      */
     public function test_a_registered_machine_client_is_refused_scopes_it_was_not_registered_with(): void
     {
@@ -305,9 +304,8 @@ class DynamicClientRegistrationTest extends TestCase
     }
 
     /**
-     * Clients created before dynamic registration (in the dashboard, or by
-     * Passport) keep getting every scope they ask for, whatever their `scopes`
-     * column holds, as they did before.
+     * Clients created in the dashboard or by Passport get every scope they ask
+     * for, whatever their `scopes` column holds.
      */
     public function test_clients_not_dynamically_registered_are_not_limited_to_their_scopes(): void
     {
