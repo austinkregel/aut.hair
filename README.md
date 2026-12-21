@@ -248,8 +248,9 @@ Rules for registered clients:
 
 The dashboard's client API, `/oauth/clients`, uses the same metadata names. A team owner
 there may also assign any scope aut.hair knows. A client created there is not limited to
-its scopes at `/oauth/token`. Saving a client there with fewer scopes than it had revokes
-its access and refresh tokens, the same as a `PUT` to its `registration_client_uri`.
+its scopes at `/oauth/token`, so saving it with fewer scopes leaves its tokens as they are.
+Saving a dynamically registered client there with fewer scopes revokes its access and
+refresh tokens, the same as a `PUT` to its `registration_client_uri`.
 
 ## Forward Auth (protecting containerized apps)
 
