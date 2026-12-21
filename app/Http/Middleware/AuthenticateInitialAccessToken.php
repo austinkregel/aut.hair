@@ -50,7 +50,7 @@ class AuthenticateInitialAccessToken
 
         $token = $this->tokens->find($psr->getAttribute('oauth_access_token_id'));
 
-        if (! $token || $token->revoked) {
+        if (! $token) {
             return OAuthErrorResponse::bearer(401, 'invalid_token', 'The initial access token is not valid.');
         }
 
