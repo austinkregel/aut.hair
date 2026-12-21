@@ -280,6 +280,7 @@ class OAuthClientsRouteTest extends TestCase
             'grant_types' => ['authorization_code', 'refresh_token'],
             'scopes' => ['openid'],
         ]);
+        $client->forceFill(['first_party' => true])->save();
 
         $this->actingAs($owner);
 
@@ -299,6 +300,7 @@ class OAuthClientsRouteTest extends TestCase
         $this->assertDatabaseHas('oauth_clients', [
             'id' => $client->id,
             'redirect' => 'https://a.example/cb,https://b.example/cb',
+            'first_party' => true,
         ]);
     }
 
