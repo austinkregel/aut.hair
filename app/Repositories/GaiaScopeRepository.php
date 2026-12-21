@@ -46,12 +46,10 @@ class GaiaScopeRepository extends BaseScopeRepository
      *
      * A client registered through RFC 7591 gets only the scopes it registered,
      * which ClientMetadataRules limits to sign-in scopes; asking for any other
-     * scope is refused with invalid_scope. Without this, a registered client
-     * could ask for forward-auth or client-registration here and get it.
+     * scope is refused with invalid_scope.
      *
-     * Other clients are not limited by their `scopes` column, as before: a
-     * client created in the dashboard without picking scopes holds [] and still
-     * signs people in.
+     * Other clients are not limited by their `scopes` column: a client created
+     * in the dashboard without picking scopes holds [] and still signs people in.
      */
     public function finalizeScopes(
         array $scopes,
