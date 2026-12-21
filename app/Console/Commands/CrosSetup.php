@@ -25,8 +25,7 @@ use Laravel\Passport\Client;
  * Idempotent: re-running reports the existing client. The command prints the
  * secret only at creation — use --force to rotate by recreating.
  *
- * Creates the client through SaveClient, the same path as the dashboard and
- * RFC 7591 registration, with the dashboard's (team owner's) rules.
+ * The client is validated with the team owner's rules (ClientMetadataRules).
  */
 class CrosSetup extends Command
 {
