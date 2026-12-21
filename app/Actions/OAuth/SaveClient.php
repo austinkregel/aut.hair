@@ -45,10 +45,12 @@ class SaveClient
      * Replace a client's metadata. A client that becomes confidential gets a new
      * secret; one that becomes public loses its secret.
      *
-     * A client whose scopes are narrowed loses every access and refresh token it
-     * holds, in the same transaction. The refresh grant reissues a refresh
-     * token's own scopes without asking the client which it may hold, so an
-     * existing token would keep a scope the client was just denied.
+     * A dynamically registered client whose scopes are narrowed loses every access
+     * and refresh token it holds, in the same transaction. The refresh grant
+     * reissues a refresh token's own scopes without asking the client which it
+     * may hold, so an existing token would keep a scope the client was just
+     * denied. Other clients keep their tokens: /oauth/token is not limited to
+     * their scopes, so they could ask for a removed scope again.
      */
     public function update(OAuthClient $client, ClientMetadata $metadata): SavedClient
     {
@@ -61,8 +63,9 @@ class SaveClient
             $client->secret = $newSecret;
         }
 
-        $redirectChanged = $metadata->redirectColumn() !== $client->redirect;
-        $scopesNarrowed = $this->narrowsScopes($client->scopes, $metadata->scopes);
+        $redirectChanged = $this->sortedUris($metadata->redirectUris) !== $this->sortedUris($client->redirectUris());
+        $scopesNarrowed = $client->isDynamicallyRegistered()
+            && $this->narrowsScopes($client->scopes, $metadata->scopes);
 
         DB::transaction(function () use ($client, $metadata, $redirectChanged, $scopesNarrowed) {
             $client->forceFill([
@@ -108,6 +111,21 @@ class SaveClient
         }
 
         return array_diff($oldScopes, $newScopes) !== [];
+    }
+
+    /**
+     * A client's redirect URIs as a set: the stored column's separator and order
+     * do not change which addresses an administrator approved.
+     *
+     * @param  list<string>  $uris
+     * @return list<string>
+     */
+    private function sortedUris(array $uris): array
+    {
+        $uris = array_values(array_unique($uris));
+        sort($uris);
+
+        return $uris;
     }
 
     private function revokeTokens(OAuthClient $client): void
