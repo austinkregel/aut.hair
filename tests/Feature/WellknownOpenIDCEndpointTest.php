@@ -42,6 +42,7 @@ class WellknownOpenIDCEndpointTest extends TestCase
                 'jwks_uri',
                 'userinfo_endpoint',
                 'machine_info_endpoint',
+                'registration_endpoint',
                 'response_types_supported',
                 'response_modes_supported',
                 'grant_types_supported',
@@ -56,5 +57,7 @@ class WellknownOpenIDCEndpointTest extends TestCase
         $this->assertEquals(['code'], $body['response_types_supported']);
         $this->assertEquals(['authorization_code', 'refresh_token', 'client_credentials'], $body['grant_types_supported']);
         $this->assertEquals(['RS256'], $body['id_token_signing_alg_values_supported']);
+        $this->assertEquals(route('oauth.register'), $body['registration_endpoint']);
+        $this->assertEquals(['client_secret_post', 'client_secret_basic', 'none'], $body['token_endpoint_auth_methods_supported']);
     }
 }
