@@ -119,6 +119,11 @@ class OAuthClient extends Client
     }
 
     /**
+     * Split a URI column on commas, the separator Passport reads, and on
+     * whitespace, for rows that hold one URI per line. A valid URI contains
+     * neither (ClientMetadata refuses both), so saving such a row writes the
+     * same URIs back comma-separated.
+     *
      * @return list<string>
      */
     private static function splitUris(?string $column): array
@@ -127,6 +132,6 @@ class OAuthClient extends Client
             return [];
         }
 
-        return array_values(array_filter(array_map('trim', explode(',', $column)), fn ($uri) => $uri !== ''));
+        return preg_split('/[,\s]+/', $column, -1, PREG_SPLIT_NO_EMPTY);
     }
 }
