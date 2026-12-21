@@ -225,11 +225,21 @@ final class ClientMetadata
 
         $uris = [];
         foreach (self::stringList($input, $field, []) as $uri) {
-            $uri = trim($uri);
+            // Browsers drop tabs, newlines and leading or trailing spaces and control
+            // characters from a URL, and read a backslash as a slash, so such a URI
+            // can reach a different host than the one parse_url sees here.
+            if (preg_match('/[\x00-\x20\x7F\\\\]/', $uri) === 1) {
+                throw $fail('"'.addcslashes($uri, "\0..\37\177").'" must not contain whitespace, control characters or a backslash.');
+            }
+
             $parts = parse_url($uri);
 
             if ($uri === '' || $parts === false || empty($parts['scheme'])) {
                 throw $fail("\"{$uri}\" is not an absolute URI.");
+            }
+
+            if (isset($parts['user']) || isset($parts['pass'])) {
+                throw $fail("\"{$uri}\" must not contain a user name or password.");
             }
 
             if (array_key_exists('fragment', $parts) || str_contains($uri, '#')) {
