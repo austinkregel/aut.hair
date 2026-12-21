@@ -70,6 +70,7 @@ const createForm = reactive({
     grantProfile: grantProfiles[0],
     scopes: [],
     pkce: true,
+    secretAuthMethod: 'client_secret_basic',
     errors: {},
     processing: false,
 });
@@ -80,17 +81,19 @@ const editForm = reactive({
     redirectUris: [''],
     postLogoutRedirectUris: [],
     grantProfile: grantProfiles[0],
+    grantProfileOptions: grantProfiles,
     scopes: [],
     pkce: true,
+    secretAuthMethod: 'client_secret_basic',
     errors: {},
     processing: false,
 });
 
-const isClientCredentialsProfile = (profile) => (profile?.id ?? '') === 'cc';
+const usesClientCredentials = (profile) => (profile?.grants ?? []).includes('client_credentials');
 
 const enforceGrantProfileRules = (form) => {
     // client_credentials requires a confidential client (client_secret_* auth).
-    if (isClientCredentialsProfile(form.grantProfile)) {
+    if (usesClientCredentials(form.grantProfile)) {
         form.pkce = false;
     }
 };
@@ -141,13 +144,29 @@ const applyErrors = (form, error) => {
     form.errors = otherErrors.length ? { ...errors, general: otherErrors.join(' ') } : errors;
 };
 
+const sameGrants = (a, b) => a.length === b.length && a.every((grant) => b.includes(grant));
+
+// A client whose grant types match no preset keeps them as a "Custom" profile,
+// so saving it sends them back unchanged. A client with no grant_types at all
+// (null) has nothing to keep and shows the first preset, which a save stores.
+const grantProfileFor = (grantTypes) => {
+    if (!Array.isArray(grantTypes)) {
+        return grantProfiles[0];
+    }
+    const unique = [...new Set(grantTypes)];
+    return grantProfiles.find((profile) => sameGrants(profile.grants, unique)) ?? {
+        id: 'custom',
+        label: 'Custom',
+        grants: unique,
+        helper: unique.length ? `Keeps this client's grant types: ${unique.join(', ')}.` : 'Keeps this client without grant types.',
+    };
+};
+
 const enhanceClient = (client) => ({
     ...client,
     redirectUris: redirectInputs(client.redirect_uris ?? []),
     scopes: scopeList(client.scope),
-    grantProfile: grantProfiles.find((profile) =>
-        profile.grants.every((grant) => (client.grant_types ?? []).includes(grant))
-    ) ?? grantProfiles[0],
+    grantProfile: grantProfileFor(client.grant_types),
     pkce: client.token_endpoint_auth_method === 'none',
 });
 
@@ -179,7 +198,9 @@ const buildPayload = (form) => ({
     redirect_uris: cleanUris(form.redirectUris),
     // Not editable here; sent back unchanged because saving replaces all metadata.
     post_logout_redirect_uris: form.postLogoutRedirectUris,
-    token_endpoint_auth_method: form.pkce ? 'none' : 'client_secret_basic',
+    // A confidential client keeps the secret method it has (client_secret_basic
+    // or client_secret_post); the form only switches between public and confidential.
+    token_endpoint_auth_method: form.pkce ? 'none' : form.secretAuthMethod,
     grant_types: form.grantProfile.grants,
     scope: form.scopes.join(' '),
 });
@@ -217,8 +238,12 @@ const openEdit = (client) => {
     editForm.redirectUris = [...client.redirectUris];
     editForm.postLogoutRedirectUris = client.post_logout_redirect_uris ?? [];
     editForm.grantProfile = client.grantProfile ?? grantProfiles[0];
+    editForm.grantProfileOptions = editForm.grantProfile.id === 'custom'
+        ? [editForm.grantProfile, ...grantProfiles]
+        : grantProfiles;
     editForm.scopes = client.scopes ?? [];
     editForm.pkce = client.pkce;
+    editForm.secretAuthMethod = client.pkce ? 'client_secret_basic' : client.token_endpoint_auth_method;
     clearErrors(editForm);
     editModalOpen.value = true;
 };
@@ -276,8 +301,8 @@ const copyValue = async (value) => {
 };
 
 const hasScopeError = computed(() => Boolean(createForm.errors?.scope));
-const isCreatePkceLocked = computed(() => isClientCredentialsProfile(createForm.grantProfile));
-const isEditPkceLocked = computed(() => isClientCredentialsProfile(editForm.grantProfile));
+const isCreatePkceLocked = computed(() => usesClientCredentials(createForm.grantProfile));
+const isEditPkceLocked = computed(() => usesClientCredentials(editForm.grantProfile));
 
 const page = usePage();
 const userTeams = computed(() => page.props?.auth?.user?.all_teams ?? []);
@@ -747,7 +772,7 @@ watch(selectedTeamId, () => {
                                                     class="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md bg-white dark:bg-slate-800 py-1 text-base shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm"
                                                 >
                                                     <ListboxOption
-                                                        v-for="profile in grantProfiles"
+                                                        v-for="profile in editForm.grantProfileOptions"
                                                         :key="profile.id"
                                                         v-slot="{ active, selected }"
                                                         :value="profile"
