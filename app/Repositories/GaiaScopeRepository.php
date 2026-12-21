@@ -42,7 +42,10 @@ class GaiaScopeRepository extends BaseScopeRepository
     }
 
     /**
-     * Every grant passes through here before a token is issued.
+     * The authorization code, client credentials, password and personal access
+     * grants pass through here before a token is issued. The refresh token grant
+     * does not: it reissues the refresh token's own scopes, which is why
+     * SaveClient revokes a client's tokens when its scopes are narrowed.
      *
      * A client registered through RFC 7591 gets only the scopes it registered,
      * which ClientMetadataRules limits to sign-in scopes; asking for any other
