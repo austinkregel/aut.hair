@@ -21,7 +21,7 @@ use Laravel\Passport\Client;
  * token_endpoint_auth_method, ...), the same as /api/oauth/register, plus
  * `team_id` to pick which of the user's teams is managed.
  *
- * Errors stay Laravel 422 validation errors keyed by metadata field, so the form
+ * Errors are Laravel 422 validation errors keyed by metadata field, so the form
  * can show them next to the field.
  */
 class ClientController extends Controller
