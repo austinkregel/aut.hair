@@ -19,7 +19,10 @@ use Symfony\Component\HttpFoundation\Response;
  * The initial access token is an ordinary aut.hair access token that:
  *   - was issued through client_credentials (it names a client, not a user);
  *   - carries the `client-registration` scope;
- *   - belongs to a non-revoked client that a team owns.
+ *   - belongs to a non-revoked client that a team owns and that was itself
+ *     given the `client-registration` scope. /oauth/token issues a client
+ *     created in the dashboard any scope it asks for, so the token's scope
+ *     alone does not show that anyone chose to let the client register apps.
  *
  * The registering client is put on the request as `registering_client`; the
  * clients it registers belong to its team. Revoked and blacklisted tokens are
@@ -71,6 +74,14 @@ class AuthenticateInitialAccessToken
 
         if (! $client) {
             return OAuthErrorResponse::bearer(401, 'invalid_token', 'The client holding this token is revoked.');
+        }
+
+        if (! is_array($client->scopes) || ! in_array(self::SCOPE, $client->scopes, true)) {
+            return OAuthErrorResponse::bearer(
+                403,
+                'insufficient_scope',
+                'The client holding this token was not given the "'.self::SCOPE.'" scope.'
+            );
         }
 
         if (! $client->team_id) {
