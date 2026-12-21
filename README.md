@@ -15,6 +15,7 @@ Aut.hair is an OAuth2 server and client for authenticating multiple social accou
   - Token revocation (RFC 7009)
   - End session/logout support
   - Discovery endpoint (`/.well-known/openid-configuration`)
+  - Dynamic client registration (RFC 7591) and client management (RFC 7592)
 - **2FA** via [Laravel Jetstream](https://jetstream.laravel.com/features/two-factor-authentication.html)
 - **Security keys** (WebAuthn, including older U2F-only keys): sign in with an email and a touch
 - Toggleable user registration and login
@@ -177,6 +178,70 @@ administrator (an email listed in `ADMIN_EMAIL_ADDRESSES`) can mark an app as tr
 `/user/admin/trusted-apps` to skip it, which a device without a browser needs. A person
 still has to belong to a team with access to the app. Changing a trusted app's redirect
 address removes the trust.
+
+## Dynamic client registration (RFC 7591 / RFC 7592)
+
+A deploy tool can create and remove OAuth clients with the standard protocol, the same way
+it would at Keycloak or Ory Hydra. Discovery advertises it as `registration_endpoint`.
+
+1. **Get an initial access token.** In the dashboard, create a client for the team that
+   should own the registered apps. Give it the Client Credentials grant and the
+   `client-registration` scope. Mint a token for it with that scope under machine tokens,
+   or request one at `/oauth/token`. That token is the initial access token. It expires
+   an hour after it is issued, like every client-credentials token. Revoke it there when
+   you're done with it.
+2. **Register.** `POST /api/oauth/register` with `Authorization: Bearer <initial access token>`
+   and RFC 7591 metadata as JSON:
+
+   ```json
+   {
+     "client_name": "Grafana",
+     "redirect_uris": ["https://grafana.example.com/login/generic_oauth"],
+     "post_logout_redirect_uris": ["https://grafana.example.com/"],
+     "grant_types": ["authorization_code", "refresh_token"],
+     "scope": "openid profile email",
+     "token_endpoint_auth_method": "client_secret_basic"
+   }
+   ```
+
+   The `201` response returns `client_id`, `client_secret` (shown only here),
+   `registration_access_token` and `registration_client_uri`.
+3. **Manage.** `GET`, `PUT` or `DELETE` the `registration_client_uri` with
+   `Authorization: Bearer <registration access token>`. A `PUT` replaces all of the
+   metadata and must include `client_id`. A `DELETE` revokes the client, the same as
+   deleting it in the dashboard. It can no longer get or refresh tokens, and endpoints
+   behind `auth:api` (such as userinfo) reject the tokens it was issued. Machine endpoints
+   (`machine-info`, `forward-auth/apps`) still accept its client-credentials tokens until
+   they expire.
+
+Rules for registered clients:
+
+- The client belongs to the team of the client that holds the initial access token. A
+  request cannot choose another team.
+- Scopes: `openid`, `name`, `profile`, `email`, `address` and `offline_access`. With no
+  `scope`, it gets the first five. Grants: `authorization_code` (the default),
+  `refresh_token` and `client_credentials`.
+- The client gets only the scopes it registered. Asking `/oauth/token` for any other scope,
+  with client credentials or with a sign-in code, gets `400 invalid_scope`.
+- `offline_access` is accepted so a client written for another provider works unchanged.
+  It does not change anything: aut.hair returns a refresh token from every
+  authorization-code sign-in, whether or not the app asked for `offline_access`.
+- Redirect URIs must use `https`; plain `http` is accepted only for `localhost`,
+  `127.0.0.1` and `[::1]`. No fragments, and no commas, because Passport stores the list
+  comma-separated.
+- `token_endpoint_auth_method` is `client_secret_basic` (the default), `client_secret_post`
+  or `none` for a public PKCE client. Public clients cannot use `client_credentials`.
+- Without a `client_name`, the client is named after the host of its first redirect URI
+  (`grafana.example.com`). A client with no redirect URIs must send a name.
+- A registered client is never trusted (see Trusted apps). Other metadata, such as
+  `logo_uri`, is ignored and left out of the response.
+- Bad metadata gets `400` with `invalid_redirect_uri` or `invalid_client_metadata`. A bad
+  token gets `401 invalid_token` or `403 insufficient_scope`.
+
+The dashboard's client API, `/oauth/clients`, uses the same metadata names. A team owner
+there may also assign any scope aut.hair knows. A client created there is not limited to
+its scopes at `/oauth/token`, as before. `tests/Feature/DynamicClientRegistrationTest.php`
+runs the whole flow.
 
 ## Forward Auth (protecting containerized apps)
 
