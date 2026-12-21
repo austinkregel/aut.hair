@@ -223,9 +223,9 @@ Rules for registered clients:
   `refresh_token` and `client_credentials`.
 - The client gets only the scopes it registered. Asking `/oauth/token` for any other scope,
   with client credentials or with a sign-in code, gets `400 invalid_scope`.
-- `offline_access` is accepted so a client written for another provider works unchanged.
-  It does not change anything: aut.hair returns a refresh token from every
-  authorization-code sign-in, whether or not the app asked for `offline_access`.
+- `offline_access` is accepted for clients written for other providers. Every
+  authorization-code sign-in returns a refresh token, whether or not the app asked for
+  `offline_access`.
 - Redirect URIs must use `https`; plain `http` is accepted only for `localhost`,
   `127.0.0.1` and `[::1]`. No fragments, and no commas, because Passport stores the list
   comma-separated.
@@ -240,8 +240,7 @@ Rules for registered clients:
 
 The dashboard's client API, `/oauth/clients`, uses the same metadata names. A team owner
 there may also assign any scope aut.hair knows. A client created there is not limited to
-its scopes at `/oauth/token`, as before. `tests/Feature/DynamicClientRegistrationTest.php`
-runs the whole flow.
+its scopes at `/oauth/token`.
 
 ## Forward Auth (protecting containerized apps)
 
