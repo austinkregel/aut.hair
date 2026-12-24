@@ -66,9 +66,11 @@ const clientToDelete = ref(null);
 const createForm = reactive({
     name: '',
     redirectUris: [''],
+    postLogoutRedirectUris: [],
     grantProfile: grantProfiles[0],
     scopes: [],
     pkce: true,
+    secretAuthMethod: 'client_secret_basic',
     errors: {},
     processing: false,
 });
@@ -77,18 +79,21 @@ const editForm = reactive({
     id: null,
     name: '',
     redirectUris: [''],
+    postLogoutRedirectUris: [],
     grantProfile: grantProfiles[0],
+    grantProfileOptions: grantProfiles,
     scopes: [],
     pkce: true,
+    secretAuthMethod: 'client_secret_basic',
     errors: {},
     processing: false,
 });
 
-const isClientCredentialsProfile = (profile) => (profile?.id ?? '') === 'cc';
+const usesClientCredentials = (profile) => (profile?.grants ?? []).includes('client_credentials');
 
 const enforceGrantProfileRules = (form) => {
     // client_credentials requires a confidential client (client_secret_* auth).
-    if (isClientCredentialsProfile(form.grantProfile)) {
+    if (usesClientCredentials(form.grantProfile)) {
         form.pkce = false;
     }
 };
@@ -108,33 +113,61 @@ watch(
 const scopeId = (scope) => scope.id ?? scope.identifier ?? scope.name ?? scope;
 const scopeLabel = (scope) => scope.description ?? scope.name ?? scope.id ?? scope;
 
-const parseRedirects = (value = '') => {
-    const list = value
-        .split(/\r?\n/)
-        .map((item) => item.trim())
-        .filter(Boolean);
-    return list.length ? list : [''];
-};
+// The API speaks RFC 7591 client metadata: redirect_uris is an array and scope
+// is a space-separated string.
+const redirectInputs = (uris = []) => (uris.length ? [...uris] : ['']);
 
-const formatRedirects = (redirects = []) => redirects.map((uri) => uri.trim()).filter(Boolean).join('\n');
+const cleanUris = (uris = []) => uris.map((uri) => uri.trim()).filter(Boolean);
+
+const scopeList = (scope) => (scope ?? '').split(' ').filter(Boolean);
 
 const clearErrors = (form) => {
     form.errors = {};
 };
 
+// Fields the form shows an error next to; any other field's error is shown as
+// the general error so it is never hidden.
+const fieldsWithInlineErrors = ['client_name', 'redirect_uris', 'scope'];
+
 const applyErrors = (form, error) => {
     const responseErrors = error?.response?.data?.errors;
     const message = error?.response?.data?.message || 'Unable to save client.';
-    form.errors = responseErrors ?? { general: message };
+    if (!responseErrors) {
+        form.errors = { general: message };
+        return;
+    }
+    const first = (value) => (Array.isArray(value) ? value[0] : value);
+    const errors = Object.fromEntries(Object.entries(responseErrors).map(([field, value]) => [field, first(value)]));
+    const otherErrors = Object.entries(errors)
+        .filter(([field]) => !fieldsWithInlineErrors.includes(field))
+        .map(([, value]) => value);
+    form.errors = otherErrors.length ? { ...errors, general: otherErrors.join(' ') } : errors;
+};
+
+const sameGrants = (a, b) => a.length === b.length && a.every((grant) => b.includes(grant));
+
+// A client whose grant types match no preset keeps them as a "Custom" profile,
+// so saving it sends them back unchanged. A client with no grant_types at all
+// (null) has nothing to keep and shows the first preset, which a save stores.
+const grantProfileFor = (grantTypes) => {
+    if (!Array.isArray(grantTypes)) {
+        return grantProfiles[0];
+    }
+    const unique = [...new Set(grantTypes)];
+    return grantProfiles.find((profile) => sameGrants(profile.grants, unique)) ?? {
+        id: 'custom',
+        label: 'Custom',
+        grants: unique,
+        helper: unique.length ? `Keeps this client's grant types: ${unique.join(', ')}.` : 'Keeps this client without grant types.',
+    };
 };
 
 const enhanceClient = (client) => ({
     ...client,
-    redirectUris: parseRedirects(client.redirect),
-    grantProfile: grantProfiles.find((profile) =>
-        profile.grants.every((grant) => (client.grant_types ?? []).includes(grant))
-    ) ?? grantProfiles[0],
-    pkce: !(client.confidential ?? true),
+    redirectUris: redirectInputs(client.redirect_uris ?? []),
+    scopes: scopeList(client.scope),
+    grantProfile: grantProfileFor(client.grant_types),
+    pkce: client.token_endpoint_auth_method === 'none',
 });
 
 const fetchClients = async () => {
@@ -161,16 +194,21 @@ const fetchScopes = async () => {
 };
 
 const buildPayload = (form) => ({
-    name: form.name,
-    redirect: formatRedirects(form.redirectUris),
-    confidential: !form.pkce,
+    client_name: form.name,
+    redirect_uris: cleanUris(form.redirectUris),
+    // Not editable here; sent back unchanged because saving replaces all metadata.
+    post_logout_redirect_uris: form.postLogoutRedirectUris,
+    // A confidential client keeps the secret method it has (client_secret_basic
+    // or client_secret_post); the form only switches between public and confidential.
+    token_endpoint_auth_method: form.pkce ? 'none' : form.secretAuthMethod,
     grant_types: form.grantProfile.grants,
-    scopes: form.scopes,
+    scope: form.scopes.join(' '),
 });
 
 const resetCreateForm = () => {
     createForm.name = '';
     createForm.redirectUris = [''];
+    createForm.postLogoutRedirectUris = [];
     createForm.grantProfile = grantProfiles[0];
     createForm.scopes = [];
     createForm.pkce = true;
@@ -195,12 +233,17 @@ const handleCreate = async () => {
 };
 
 const openEdit = (client) => {
-    editForm.id = client.id;
-    editForm.name = client.name;
+    editForm.id = client.client_id;
+    editForm.name = client.client_name;
     editForm.redirectUris = [...client.redirectUris];
+    editForm.postLogoutRedirectUris = client.post_logout_redirect_uris ?? [];
     editForm.grantProfile = client.grantProfile ?? grantProfiles[0];
+    editForm.grantProfileOptions = editForm.grantProfile.id === 'custom'
+        ? [editForm.grantProfile, ...grantProfiles]
+        : grantProfiles;
     editForm.scopes = client.scopes ?? [];
     editForm.pkce = client.pkce;
+    editForm.secretAuthMethod = client.pkce ? 'client_secret_basic' : client.token_endpoint_auth_method;
     clearErrors(editForm);
     editModalOpen.value = true;
 };
@@ -211,8 +254,13 @@ const handleUpdate = async () => {
     editForm.processing = true;
     try {
         const payload = buildPayload(editForm);
-        await axios.put(`/oauth/clients/${editForm.id}`, payload);
+        const { data } = await axios.put(`/oauth/clients/${editForm.id}`, payload);
         editModalOpen.value = false;
+        // A client switched from public to confidential is issued a secret, shown once.
+        if (data?.client_secret) {
+            registrationResult.value = data;
+            successModalOpen.value = true;
+        }
         await fetchClients();
     } catch (error) {
         applyErrors(editForm, error);
@@ -229,8 +277,8 @@ const promptDelete = (client) => {
 const deleteClient = async () => {
     if (!clientToDelete.value) return;
     try {
-        await axios.delete(`/oauth/clients/${clientToDelete.value.id}`);
-        clients.value = clients.value.filter((client) => client.id !== clientToDelete.value.id);
+        await axios.delete(`/oauth/clients/${clientToDelete.value.client_id}`);
+        clients.value = clients.value.filter((client) => client.client_id !== clientToDelete.value.client_id);
     } catch (error) {
         console.error('Failed to delete client', error);
     } finally {
@@ -252,9 +300,9 @@ const copyValue = async (value) => {
     }
 };
 
-const hasScopeError = computed(() => Boolean(createForm.errors?.scopes));
-const isCreatePkceLocked = computed(() => isClientCredentialsProfile(createForm.grantProfile));
-const isEditPkceLocked = computed(() => isClientCredentialsProfile(editForm.grantProfile));
+const hasScopeError = computed(() => Boolean(createForm.errors?.scope));
+const isCreatePkceLocked = computed(() => usesClientCredentials(createForm.grantProfile));
+const isEditPkceLocked = computed(() => usesClientCredentials(editForm.grantProfile));
 
 const page = usePage();
 const userTeams = computed(() => page.props?.auth?.user?.all_teams ?? []);
@@ -314,7 +362,7 @@ watch(selectedTeamId, () => {
                                 class="mt-1 block w-full"
                                 placeholder="Analytics dashboard"
                             />
-                            <JetInputError :message="createForm.errors?.name" class="mt-2" />
+                            <JetInputError :message="createForm.errors?.client_name" class="mt-2" />
                         </div>
                         <div class="col-span-1">
                             <JetLabel for="grant-profile" value="Grant profile" />
@@ -371,7 +419,7 @@ watch(selectedTeamId, () => {
                     <div>
                         <JetLabel value="Redirect URIs" />
                         <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            You can add multiple redirect URIs; they will be stored as a newline list.
+                            You can add multiple redirect URIs. Each must be an absolute URI without a fragment or comma.
                         </p>
                         <div class="mt-3 space-y-3">
                             <div
@@ -400,7 +448,7 @@ watch(selectedTeamId, () => {
                                 Add redirect
                             </JetButton>
                         </div>
-                        <JetInputError :message="createForm.errors?.redirect" class="mt-2" />
+                        <JetInputError :message="createForm.errors?.redirect_uris" class="mt-2" />
                     </div>
 
                     <div class="grid gap-4 md:grid-cols-2">
@@ -433,7 +481,7 @@ watch(selectedTeamId, () => {
                                     </span>
                                 </label>
                             </div>
-                            <JetInputError v-if="hasScopeError" :message="createForm.errors.scopes" class="mt-2" />
+                            <JetInputError v-if="hasScopeError" :message="createForm.errors.scope" class="mt-2" />
                         </div>
 
                         <div class="col-span-1">
@@ -507,14 +555,14 @@ watch(selectedTeamId, () => {
                 <div v-else class="space-y-3 mt-2">
                     <div
                         v-for="client in clients"
-                        :key="client.id"
+                        :key="client.client_id"
                         class="flex flex-col gap-3"
                     >
                         <div class="flex items-start justify-between gap-3">
                             <div class="space-y-1">
-                                <p class="text-xs uppercase tracking-wide text-slate-500">Client ID {{ client.id }}</p>
+                                <p class="text-xs uppercase tracking-wide text-slate-500">Client ID {{ client.client_id }}</p>
                                 <h3 class="text-lg font-semibold text-slate-900 dark:text-white">
-                                    {{ client.name }}
+                                    {{ client.client_name }}
                                 </h3>
                                 <p class="text-xs text-slate-500">Updated {{ formattedUpdatedAt(client) }}</p>
                             </div>
@@ -534,7 +582,7 @@ watch(selectedTeamId, () => {
                         <div class="flex flex-wrap gap-1.5 text-xs text-slate-500">
                             <span
                                 v-for="grant in client.grantProfile.grants"
-                                :key="`${client.id}-${grant}`"
+                                :key="`${client.client_id}-${grant}`"
                                 class="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-medium"
                             >
                                 {{ grant }}
@@ -617,13 +665,13 @@ watch(selectedTeamId, () => {
                                 <div class="flex items-start justify-between gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 px-4 py-3">
                                     <div>
                                         <p class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Client ID</p>
-                                        <p class="font-mono text-sm break-all text-slate-900 dark:text-slate-200">{{ registrationResult?.id ?? '—' }}</p>
+                                        <p class="font-mono text-sm break-all text-slate-900 dark:text-slate-200">{{ registrationResult?.client_id ?? '—' }}</p>
                                     </div>
                                     <JetSecondaryButton
                                         type="button"
                                         class="!py-2"
-                                        :disabled="!registrationResult?.id"
-                                        @click="copyValue(registrationResult?.id)"
+                                        :disabled="!registrationResult?.client_id"
+                                        @click="copyValue(registrationResult?.client_id)"
                                     >
                                         <DocumentDuplicateIcon class="w-4 h-4 mr-2" />
                                         Copy
@@ -633,14 +681,14 @@ watch(selectedTeamId, () => {
                                     <div>
                                         <p class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Client secret</p>
                                         <p class="font-mono text-sm break-all text-slate-900 dark:text-slate-200">
-                                            {{ registrationResult?.secret ?? (registrationResult?.confidential ? 'Secret unavailable — regenerate the client to obtain one' : 'PKCE public client (no secret)') }}
+                                            {{ registrationResult?.client_secret ?? (registrationResult?.token_endpoint_auth_method !== 'none' ? 'Secret unavailable — regenerate the client to obtain one' : 'PKCE public client (no secret)') }}
                                         </p>
                                     </div>
                                     <JetSecondaryButton
-                                        v-if="registrationResult?.secret"
+                                        v-if="registrationResult?.client_secret"
                                         type="button"
                                         class="!py-2"
-                                        @click="copyValue(registrationResult?.secret)"
+                                        @click="copyValue(registrationResult?.client_secret)"
                                     >
                                         <DocumentDuplicateIcon class="w-4 h-4 mr-2" />
                                         Copy
@@ -650,8 +698,8 @@ watch(selectedTeamId, () => {
                                     <p class="font-semibold">Defaults</p>
                                     <ul class="mt-2 space-y-1 list-disc list-inside">
                                         <li>Grant types: {{ (registrationResult?.grant_types ?? []).join(', ') }}</li>
-                                        <li>Redirects: {{ registrationResult?.redirect ?? '—' }}</li>
-                                        <li v-if="registrationResult?.scopes?.length">Scopes: {{ registrationResult.scopes.join(', ') }}</li>
+                                        <li>Redirects: {{ (registrationResult?.redirect_uris ?? []).join(', ') || '—' }}</li>
+                                        <li v-if="registrationResult?.scope">Scopes: {{ scopeList(registrationResult.scope).join(', ') }}</li>
                                     </ul>   
                                 </div>
                             </div>
@@ -699,7 +747,7 @@ watch(selectedTeamId, () => {
                                 <div>
                                     <JetLabel value="Client name" />
                                     <JetInput v-model="editForm.name" type="text" class="mt-1 block w-full" />
-                                    <JetInputError :message="editForm.errors?.name" class="mt-2" />
+                                    <JetInputError :message="editForm.errors?.client_name" class="mt-2" />
                                 </div>
                                 <div>
                                     <JetLabel for="edit-grant-profile" value="Grant profile" />
@@ -724,7 +772,7 @@ watch(selectedTeamId, () => {
                                                     class="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md bg-white dark:bg-slate-800 py-1 text-base shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm"
                                                 >
                                                     <ListboxOption
-                                                        v-for="profile in grantProfiles"
+                                                        v-for="profile in editForm.grantProfileOptions"
                                                         :key="profile.id"
                                                         v-slot="{ active, selected }"
                                                         :value="profile"
@@ -783,7 +831,7 @@ watch(selectedTeamId, () => {
                                             Add redirect
                                         </JetButton>
                                     </div>
-                                    <JetInputError :message="editForm.errors?.redirect" class="mt-2" />
+                                    <JetInputError :message="editForm.errors?.redirect_uris" class="mt-2" />
                                 </div>
                                 <div>
                                     <div class="flex items-center justify-between">
@@ -812,6 +860,7 @@ watch(selectedTeamId, () => {
                                             </span>
                                         </label>
                                     </div>
+                                    <JetInputError :message="editForm.errors?.scope" class="mt-2" />
                                 </div>
                                 <div class="flex items-center justify-between">
                                     <JetLabel value="Public client (PKCE)" />
@@ -882,7 +931,7 @@ watch(selectedTeamId, () => {
                                 This will revoke the client and its credentials. This action cannot be undone.
                             </p>
                             <div class="mt-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm">
-                                {{ clientToDelete?.name }}
+                                {{ clientToDelete?.client_name }}
                             </div>
                             <div class="mt-6 flex justify-end gap-3">
                                 <JetSecondaryButton type="button" @click="deleteModalOpen = false">

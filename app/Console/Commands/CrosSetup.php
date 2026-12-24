@@ -2,10 +2,13 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\OAuth\SaveClient;
+use App\Services\OAuth\ClientMetadata;
+use App\Services\OAuth\ClientMetadataRules;
+use App\Services\OAuth\InvalidClientMetadata;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Client;
-use Laravel\Passport\ClientRepository;
 
 /**
  * `cros:setup` — provision everything aut.hair needs for openFyde (ChromeOS)
@@ -19,8 +22,10 @@ use Laravel\Passport\ClientRepository;
  * The GAIA scopes themselves live in config/openid.php (tokens_can) and are
  * already registered; this command provisions the client that uses them.
  *
- * Idempotent: re-running reports the existing client. The secret is shown only
- * at creation (Passport hashes it at rest) — use --force to rotate by recreating.
+ * Idempotent: re-running reports the existing client. The command prints the
+ * secret only at creation — use --force to rotate by recreating.
+ *
+ * The client is validated with the team owner's rules (ClientMetadataRules).
  */
 class CrosSetup extends Command
 {
@@ -32,7 +37,7 @@ class CrosSetup extends Command
 
     protected $description = 'Provision the aut.hair side of openFyde GAIA sign-in (confidential ChromeOS client)';
 
-    public function handle(ClientRepository $clients): int
+    public function handle(SaveClient $clients): int
     {
         $name = (string) $this->option('name');
         $redirect = (string) ($this->option('redirect') ?: config('gaia.redirect_uri'));
@@ -54,23 +59,29 @@ class CrosSetup extends Command
             return self::SUCCESS;
         }
 
+        try {
+            $metadata = ClientMetadata::parse([
+                'client_name' => $name,
+                'redirect_uris' => [$redirect],
+                'grant_types' => ['authorization_code', 'refresh_token'],
+                'scope' => implode(' ', config('gaia.scopes')),
+                'token_endpoint_auth_method' => 'client_secret_basic',
+            ], ClientMetadataRules::teamOwner());
+        } catch (InvalidClientMetadata $e) {
+            $this->error("Cannot register the client ({$e->field}): {$e->getMessage()}");
+
+            return self::FAILURE;
+        }
+
         if ($existing) {
             $existing->forceFill(['revoked' => true])->save();
             $this->warn("Revoked existing client {$existing->id} (--force).");
         }
 
-        // Mirror ClientController@store: confidential client, then team + grants.
-        $client = $clients->create(null, $name, $redirect, null, false, false, true);
-        $client->team_id = $teamId;
-        $client->user_id = null;
-        $client->save();
-        $client->forceFill([
-            'grant_types' => ['authorization_code', 'refresh_token'],
-            'scopes' => config('gaia.scopes'),
-        ])->save();
+        $saved = $clients->create($metadata, (int) $teamId, withRegistrationAccessToken: false);
 
         $this->info("Registered confidential ChromeOS client (team {$teamId}).");
-        $this->printEnv($client->id, (string) $client->plainSecret, $redirect);
+        $this->printEnv((string) $saved->client->id, (string) $saved->newSecret, $redirect);
 
         return self::SUCCESS;
     }

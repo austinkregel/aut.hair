@@ -2,125 +2,113 @@
 
 namespace App\Http\Controllers\OAuth;
 
+use App\Actions\OAuth\SaveClient;
+use App\Actions\OAuth\SavedClient;
 use App\Http\Controllers\Controller;
+use App\Models\OAuthClient;
+use App\Services\OAuth\ClientMetadata;
+use App\Services\OAuth\ClientMetadataRules;
+use App\Services\OAuth\InvalidClientMetadata;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Client;
-use Laravel\Passport\ClientRepository;
 
+/**
+ * The dashboard's client API (/oauth/clients). Requests and responses use RFC
+ * 7591 client metadata (client_name, redirect_uris, grant_types, scope,
+ * token_endpoint_auth_method, ...), the same as /api/oauth/register, plus
+ * `team_id` to pick which of the user's teams is managed.
+ *
+ * Errors are Laravel 422 validation errors keyed by metadata field, so the form
+ * can show them next to the field.
+ */
 class ClientController extends Controller
 {
-    public function __construct(protected ClientRepository $clients) {}
+    public function __construct(protected SaveClient $clients) {}
 
     public function forUser(Request $request)
     {
         $team = $this->currentTeam($request);
         Gate::authorize('viewAny', [Client::class, $team]);
 
-        return Client::query()
+        return OAuthClient::query()
             ->where('team_id', $team?->id)
             ->where('revoked', false)
             ->orderByDesc('id')
-            ->get();
+            ->get()
+            ->map(fn (OAuthClient $client) => $this->present(new SavedClient($client, null, null)));
     }
 
-    public function store(Request $request)
+    public function store(Request $request): JsonResponse
     {
         $team = $this->currentTeam($request);
         Gate::authorize('create', [Client::class, $team]);
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:191'],
-            'redirect' => ['required', 'string'],
-            'confidential' => ['sometimes', 'boolean'],
-            'grant_types' => ['sometimes', 'array'],
-            'grant_types.*' => ['string'],
-            'scopes' => ['sometimes', 'array'],
-            'scopes.*' => ['string'],
-        ]);
-
-        $client = $this->clients->create(
-            null,
-            $validated['name'],
-            $validated['redirect'],
-            null,
-            false,
-            false,
-            $request->boolean('confidential', true)
-        );
-
-        $client->team_id = $team?->id;
-        $client->user_id = null;
-        $client->save();
-
-        $client->forceFill([
-            'grant_types' => $request->input('grant_types', []),
-            'scopes' => $request->input('scopes', []),
-        ])->save();
-
-        $fresh = $client->fresh();
-
-        // Passport hides the `secret` column. Surface it once on creation so the
-        // user can store a confidential client's secret (it is shown only here).
-        if (! empty($fresh->secret)) {
-            $fresh->makeVisible('secret');
+        if (! $team) {
+            // Only a team's members can sign in through a client (CheckOAuthTeamAccess).
+            throw ValidationException::withMessages(['team_id' => 'Create or join a team before adding a client.']);
         }
 
-        return $fresh;
+        $saved = $this->clients->create($this->metadata($request), $team->id, withRegistrationAccessToken: false);
+
+        return new JsonResponse($this->present($saved), 201);
     }
 
-    public function update(Request $request, $clientId)
+    public function update(Request $request, $clientId): JsonResponse
     {
         $team = $this->currentTeam($request);
-        $client = Client::findOrFail($clientId);
+        $client = OAuthClient::findOrFail($clientId);
 
         Gate::authorize('update', [$client, $team]);
 
-        $isCurrentlyConfidential = ! empty($client->secret);
-        $isConfidential = $request->has('confidential')
-            ? $request->boolean('confidential', true)
-            : $isCurrentlyConfidential;
+        $saved = $this->clients->update($client, $this->metadata($request));
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:191'],
-            'redirect' => ['required', 'string'],
-            'confidential' => ['sometimes', 'boolean'],
-            'grant_types' => ['sometimes', 'array'],
-            'grant_types.*' => ['string'],
-            'scopes' => ['sometimes', 'array'],
-            'scopes.*' => ['string'],
-        ]);
-
-        $client->forceFill([
-            'name' => $validated['name'],
-            'redirect' => $validated['redirect'],
-            // An administrator trusted the app at its old address. Without this, a team
-            // owner could point it elsewhere and receive sign-ins nobody agreed to.
-            'first_party' => $client->getAttribute('first_party') && $validated['redirect'] === $client->redirect,
-            // Passport models confidential clients by having a secret; public clients have a null secret.
-            'secret' => $isConfidential ? ($client->secret ?: Str::random(40)) : null,
-            'personal_access_client' => false,
-            'password_client' => false,
-            'team_id' => $team?->id,
-            'grant_types' => $request->input('grant_types', $client->getAttribute('grant_types') ?? []),
-            'scopes' => $request->input('scopes', $client->getAttribute('scopes') ?? []),
-        ])->save();
-
-        return $client->fresh();
+        return new JsonResponse($this->present($saved));
     }
 
     public function destroy(Request $request, $clientId)
     {
         $team = $this->currentTeam($request);
-        $client = Client::findOrFail($clientId);
+        $client = OAuthClient::findOrFail($clientId);
 
         Gate::authorize('delete', [$client, $team]);
 
-        $client->revoked = true;
-        $client->save();
+        $this->clients->revoke($client);
 
         return response()->noContent();
+    }
+
+    private function metadata(Request $request): ClientMetadata
+    {
+        try {
+            return ClientMetadata::parse($request->all(), ClientMetadataRules::teamOwner());
+        } catch (InvalidClientMetadata $e) {
+            throw ValidationException::withMessages([$e->field => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * RFC 7591 metadata plus what the dashboard shows. A secret appears only in
+     * the response of the save that issued it.
+     */
+    private function present(SavedClient $saved): array
+    {
+        $client = $saved->client;
+
+        $data = $client->registrationMetadata() + [
+            'team_id' => $client->team_id,
+            'first_party' => (bool) $client->first_party,
+            'created_at' => $client->created_at?->toISOString(),
+            'updated_at' => $client->updated_at?->toISOString(),
+        ];
+
+        if ($saved->newSecret !== null) {
+            $data['client_secret'] = $saved->newSecret;
+        }
+
+        return $data;
     }
 
     protected function currentTeam(Request $request)
@@ -139,4 +127,3 @@ class ClientController extends Controller
         return $user?->currentTeam ?? $user?->allTeams()->first();
     }
 }
-

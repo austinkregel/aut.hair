@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Models\OAuthClient;
+use League\OAuth2\Server\Entities\ClientEntityInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use OpenIDConnect\Entities\ScopeEntity;
 use OpenIDConnect\Repositories\ScopeRepository as BaseScopeRepository;
 
@@ -36,5 +39,39 @@ class GaiaScopeRepository extends BaseScopeRepository
         $scope->setIdentifier($identifier);
 
         return $scope;
+    }
+
+    /**
+     * The authorization code, client credentials, password and personal access
+     * grants pass through here before a token is issued. The refresh token grant
+     * does not: it reissues the refresh token's own scopes, which is why
+     * SaveClient revokes a client's tokens when its scopes are narrowed.
+     *
+     * A client registered through RFC 7591 gets only the scopes it registered,
+     * which ClientMetadataRules limits to sign-in scopes; asking for any other
+     * scope is refused with invalid_scope.
+     *
+     * Other clients are not limited by their `scopes` column: a client created
+     * in the dashboard without picking scopes holds [] and still signs people in.
+     */
+    public function finalizeScopes(
+        array $scopes,
+        $grantType,
+        ClientEntityInterface $clientEntity,
+        $userIdentifier = null
+    ) {
+        $scopes = parent::finalizeScopes($scopes, $grantType, $clientEntity, $userIdentifier);
+
+        $client = OAuthClient::query()->whereKey($clientEntity->getIdentifier())->first();
+
+        if ($client?->isDynamicallyRegistered()) {
+            foreach ($scopes as $scope) {
+                if (! $client->hasScope($scope->getIdentifier())) {
+                    throw OAuthServerException::invalidScope($scope->getIdentifier());
+                }
+            }
+        }
+
+        return $scopes;
     }
 }

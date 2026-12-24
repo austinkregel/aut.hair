@@ -75,8 +75,8 @@ class TrustedAppsTest extends TestCase
 
         $this->actingAs($this->user)->putJson("/oauth/clients/{$client->id}", [
             'team_id' => $this->team->id,
-            'name' => 'Machines',
-            'redirect' => $client->redirect,
+            'client_name' => 'Machines',
+            'redirect_uris' => [$client->redirect],
             'first_party' => true,
         ])->assertOk();
 
@@ -86,12 +86,12 @@ class TrustedAppsTest extends TestCase
     public function test_a_new_redirect_address_removes_the_trust(): void
     {
         $client = $this->client(trusted: true);
-        $update = ['team_id' => $this->team->id, 'name' => 'Renamed', 'redirect' => $client->redirect];
+        $update = ['team_id' => $this->team->id, 'client_name' => 'Renamed', 'redirect_uris' => [$client->redirect]];
 
         $this->actingAs($this->user)->putJson("/oauth/clients/{$client->id}", $update)->assertOk();
         $this->assertTrue($client->refresh()->first_party);
 
-        $this->putJson("/oauth/clients/{$client->id}", ['redirect' => 'https://elsewhere.example.com/'] + $update)->assertOk();
+        $this->putJson("/oauth/clients/{$client->id}", ['redirect_uris' => ['https://elsewhere.example.com/']] + $update)->assertOk();
         $this->assertFalse($client->refresh()->first_party);
     }
 

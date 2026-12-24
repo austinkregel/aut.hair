@@ -29,6 +29,12 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        // RFC 7591 registration and the RFC 7592 configuration endpoints, which
+        // take bearer tokens from anyone who can reach them.
+        RateLimiter::for('oauth-register', function (Request $request) {
+            return Limit::perMinute(30)->by($request->ip());
+        });
+
         $this->routes(function () {
             Route::prefix('api')
                 ->middleware(OidcTokenBlacklistMiddleware::class)

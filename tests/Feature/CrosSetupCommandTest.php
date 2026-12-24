@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Laravel\Passport\Client;
 use Tests\TestCase;
 
@@ -66,5 +67,32 @@ class CrosSetupCommandTest extends TestCase
     {
         // No teams exist (RefreshDatabase, no seeding) -> the command should error.
         $this->artisan('cros:setup')->assertFailed();
+    }
+
+    public function test_it_prints_the_secret_and_issues_no_registration_access_token(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+
+        $this->assertSame(0, Artisan::call('cros:setup', ['--team' => $user->currentTeam->id]));
+
+        $output = Artisan::output();
+        $client = Client::where('name', 'openFyde ChromeOS')->sole();
+        $this->assertNotEmpty($client->secret);
+        $this->assertStringContainsString("OPENFYDE_OAUTH_CLIENT_ID={$client->id}\n", $output);
+        $this->assertStringContainsString("OPENFYDE_OAUTH_CLIENT_SECRET={$client->secret}\n", $output);
+        $this->assertNull($client->registration_access_token);
+    }
+
+    public function test_a_bad_redirect_fails_and_leaves_the_existing_client_working(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $options = ['--team' => $user->currentTeam->id];
+        $this->artisan('cros:setup', $options)->assertSuccessful();
+
+        $this->artisan('cros:setup', $options + ['--force' => true, '--redirect' => 'https://device.example/cb#fragment'])
+            ->expectsOutputToContain('Cannot register the client (redirect_uris)')
+            ->assertFailed();
+
+        $this->assertFalse((bool) Client::where('name', 'openFyde ChromeOS')->sole()->revoked);
     }
 }

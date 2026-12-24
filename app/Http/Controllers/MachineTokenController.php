@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\AuthenticateInitialAccessToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
+use Laravel\Jetstream\Jetstream;
 use Laravel\Passport\Client;
 use Laravel\Passport\Token;
 use Lcobucci\JWT\Encoding\JoseEncoder;
@@ -80,6 +82,17 @@ class MachineTokenController extends Controller
         }
 
         $requestedScopes = array_values(array_unique($validated['scopes'] ?? []));
+
+        // A client-registration token creates sign-in apps for the whole team, so
+        // only the team owner may mint one.
+        if (in_array(AuthenticateInitialAccessToken::SCOPE, $requestedScopes, true)
+            && ! $request->user()->ownsTeam(Jetstream::newTeamModel()->find($client->team_id))) {
+            return response()->json([
+                'error' => 'access_denied',
+                'error_description' => 'Only the team owner can mint a "'.AuthenticateInitialAccessToken::SCOPE.'" token.',
+            ], 403);
+        }
+
         foreach ($requestedScopes as $scope) {
             if (! $client->hasScope($scope)) {
                 return response()->json(['error' => 'invalid_scope'], 422);
