@@ -7,6 +7,7 @@ use App\Models\OAuthClient;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\ClientRepository;
@@ -182,6 +183,7 @@ class DynamicClientRegistrationTest extends TestCase
         // Read (RFC 7592 §2.1).
         $this->withToken($registrationToken)->getJson($configurationUri)
             ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonPath('client_id', $clientId)
             ->assertJsonPath('client_name', 'Grafana')
             ->assertJsonPath('registration_access_token', $registrationToken)
@@ -196,6 +198,7 @@ class DynamicClientRegistrationTest extends TestCase
             'redirect_uris' => ['https://grafana2.home.example/login/generic_oauth'],
         ]))
             ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonPath('client_name', 'Grafana (renamed)')
             ->assertJsonPath('redirect_uris', ['https://grafana2.home.example/login/generic_oauth'])
             ->assertJsonPath('registration_access_token', $registrationToken)
@@ -247,17 +250,21 @@ class DynamicClientRegistrationTest extends TestCase
      */
     public function test_the_initial_access_token_expires_after_an_hour(): void
     {
-        $this->post('/oauth/token', [
+        $fromTokenEndpoint = $this->post('/oauth/token', [
             'grant_type' => 'client_credentials',
             'client_id' => $this->deployClient->id,
             'client_secret' => $this->deployClient->secret,
             'scope' => 'client-registration',
-        ])->assertOk()->assertJsonPath('expires_in', 3600);
+        ])->assertOk();
 
-        $this->actingAs($this->owner)->postJson('/oauth/machine-tokens/generate', [
+        $fromDashboard = $this->actingAs($this->owner)->postJson('/oauth/machine-tokens/generate', [
             'client_id' => (string) $this->deployClient->id,
             'scopes' => ['client-registration'],
-        ])->assertOk()->assertJsonPath('expires_in', 3600);
+        ])->assertOk();
+
+        // expires_in counts down from the moment of issue, so it can already be 3599.
+        $this->assertEqualsWithDelta(3600, $fromTokenEndpoint->json('expires_in'), 10);
+        $this->assertEqualsWithDelta(3600, $fromDashboard->json('expires_in'), 10);
     }
 
     /**
@@ -460,7 +467,7 @@ class DynamicClientRegistrationTest extends TestCase
         $this->postJson(route('oauth.register'), $this->webApp())
             ->assertUnauthorized()
             ->assertJsonPath('error', 'invalid_token')
-            ->assertHeader('WWW-Authenticate');
+            ->assertHeader('WWW-Authenticate', 'Bearer error="invalid_token", error_description="An initial access token is required."');
 
         $this->withToken('not-a-token')->postJson(route('oauth.register'), $this->webApp())
             ->assertUnauthorized()
@@ -785,5 +792,154 @@ class DynamicClientRegistrationTest extends TestCase
             $this->assertArrayNotHasKey('secret', $client);
             $this->assertArrayNotHasKey('client_secret', $client);
         }
+    }
+
+    /**
+     * Revoking tokens on narrowing is a bulk update, so it must stay limited to
+     * the client that was narrowed.
+     */
+    public function test_narrowing_one_clients_scopes_leaves_other_clients_tokens_alone(): void
+    {
+        $redirect = 'https://grafana.home.example/login/generic_oauth';
+        $narrowed = $this->register($this->webApp())->assertCreated();
+        $other = $this->register($this->webApp(['client_name' => 'Other']))->assertCreated();
+
+        $this->signIn($narrowed->json('client_id'), $narrowed->json('client_secret'), $redirect, 'openid email')->assertOk();
+        $tokens = $this->signIn($other->json('client_id'), $other->json('client_secret'), $redirect, 'openid email')->assertOk();
+
+        $this->withToken($narrowed->json('registration_access_token'))
+            ->putJson($narrowed->json('registration_client_uri'), $this->webApp(['client_id' => $narrowed->json('client_id'), 'scope' => 'openid']))
+            ->assertOk();
+
+        $this->assertSame(0, OAuthClient::find($narrowed->json('client_id'))->tokens()->where('revoked', false)->count());
+
+        $this->withToken($tokens->json('access_token'))->getJson(route('oidc.userinfo'))->assertOk();
+        $this->withoutToken()->post('/oauth/token', [
+            'grant_type' => 'refresh_token',
+            'client_id' => $other->json('client_id'),
+            'client_secret' => $other->json('client_secret'),
+            'refresh_token' => $tokens->json('refresh_token'),
+        ])->assertOk();
+    }
+
+    /**
+     * Passport reads a null scopes column as every scope, so any list narrows it.
+     */
+    public function test_giving_scopes_to_an_unlimited_client_revokes_its_tokens(): void
+    {
+        $registered = $this->register($this->webApp())->assertCreated();
+        $client = OAuthClient::find($registered->json('client_id'));
+        $client->forceFill(['scopes' => null])->save();
+        $this->signIn($registered->json('client_id'), $registered->json('client_secret'), $client->redirect, 'openid')->assertOk();
+
+        $this->withToken($registered->json('registration_access_token'))
+            ->putJson($registered->json('registration_client_uri'), $this->webApp(['client_id' => $registered->json('client_id')]))
+            ->assertOk();
+
+        $this->assertSame([true], $client->tokens()->toBase()->pluck('revoked')->map(fn ($revoked) => (bool) $revoked)->all());
+    }
+
+    #[DataProvider('serverIssuedFields')]
+    public function test_an_update_may_not_send_a_server_issued_field(string $field, mixed $value): void
+    {
+        $registered = $this->register($this->webApp())->assertCreated();
+
+        $this->withToken($registered->json('registration_access_token'))
+            ->putJson($registered->json('registration_client_uri'), $this->webApp([
+                'client_id' => $registered->json('client_id'),
+                'client_name' => 'Renamed',
+                $field => $value,
+            ]))
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_client_metadata')
+            ->assertJsonPath('error_description', "{$field} is issued by the server and may not be sent in an update.");
+
+        $this->assertSame('Grafana', OAuthClient::find($registered->json('client_id'))->name);
+    }
+
+    public static function serverIssuedFields(): array
+    {
+        return [
+            'registration_access_token' => ['registration_access_token', 'anything'],
+            'registration_client_uri' => ['registration_client_uri', 'https://elsewhere.example/'],
+            'client_secret_expires_at' => ['client_secret_expires_at', 0],
+            'client_id_issued_at' => ['client_id_issued_at', 1],
+        ];
+    }
+
+    public function test_a_public_client_may_not_send_a_secret_in_an_update(): void
+    {
+        $registered = $this->register($this->webApp(['token_endpoint_auth_method' => 'none']))->assertCreated();
+
+        foreach (['', 'guess'] as $secret) {
+            $this->withToken($registered->json('registration_access_token'))
+                ->putJson($registered->json('registration_client_uri'), $this->webApp([
+                    'client_id' => $registered->json('client_id'),
+                    'token_endpoint_auth_method' => 'none',
+                    'client_secret' => $secret,
+                ]))
+                ->assertStatus(400)
+                ->assertJsonPath('error_description', 'client_secret does not match the secret issued to this client.');
+        }
+    }
+
+    public function test_deleting_a_registered_client_in_the_dashboard_ends_its_registration_access_token(): void
+    {
+        $registered = $this->register($this->webApp())->assertCreated();
+
+        $this->actingAs($this->owner)->deleteJson('/oauth/clients/'.$registered->json('client_id'))->assertNoContent();
+
+        $this->withToken($registered->json('registration_access_token'))
+            ->getJson($registered->json('registration_client_uri'))
+            ->assertUnauthorized();
+        $this->assertNull(OAuthClient::find($registered->json('client_id'))->registration_access_token);
+    }
+
+    public function test_a_client_revoked_by_other_means_cannot_be_managed(): void
+    {
+        $registered = $this->register($this->webApp())->assertCreated();
+        OAuthClient::whereKey($registered->json('client_id'))->update(['revoked' => true]);
+
+        $this->withToken($registered->json('registration_access_token'))
+            ->getJson($registered->json('registration_client_uri'))
+            ->assertUnauthorized();
+    }
+
+    /**
+     * Client ids are bigints: PostgreSQL raises an error when one is compared
+     * with text, so anything else must be refused before the query.
+     */
+    public function test_a_client_id_that_is_not_a_number_is_refused_without_a_query(): void
+    {
+        DB::enableQueryLog();
+
+        $this->withToken(Str::random(64))->getJson('/api/oauth/register/not-a-number')
+            ->assertUnauthorized()
+            ->assertJsonPath('error', 'invalid_token');
+
+        $this->assertSame([], array_filter(DB::getQueryLog(), fn (array $query) => str_contains($query['query'], 'oauth_clients')));
+    }
+
+    public function test_one_address_using_up_the_rate_limit_does_not_block_another(): void
+    {
+        $from = fn (string $ip) => $this->withServerVariables(['REMOTE_ADDR' => $ip])
+            ->postJson(route('oauth.register'), $this->webApp());
+
+        for ($i = 0; $i < 30; $i++) {
+            $from('192.0.2.1')->assertUnauthorized();
+        }
+
+        $from('192.0.2.1')->assertStatus(429);
+        $from('192.0.2.2')->assertUnauthorized();
+    }
+
+    public function test_a_serialized_client_hides_its_registration_access_token_hash(): void
+    {
+        $registered = $this->register($this->webApp())->assertCreated();
+
+        $client = OAuthClient::find($registered->json('client_id'))->toArray();
+
+        $this->assertArrayNotHasKey('registration_access_token', $client);
+        $this->assertArrayNotHasKey('secret', $client);
     }
 }
