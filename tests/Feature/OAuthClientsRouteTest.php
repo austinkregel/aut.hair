@@ -371,4 +371,33 @@ class OAuthClientsRouteTest extends TestCase
             'redirect_uris' => ['com.example.app:/oauth/callback'],
         ])->assertUnprocessable()->assertJsonValidationErrors(['client_name']);
     }
+
+    /**
+     * Holding a registration access token is what marks a client as registered
+     * through RFC 7591, which limits it to its scopes at /oauth/token.
+     */
+    public function test_a_client_created_in_the_dashboard_has_no_registration_access_token(): void
+    {
+        $owner = User::factory()->withPersonalTeam()->create();
+
+        $created = $this->actingAs($owner)->postJson('/oauth/clients', [
+            'client_name' => 'Dashboard',
+            'redirect_uris' => ['https://app.example.com/cb'],
+        ])->assertCreated()->assertJsonMissingPath('registration_access_token');
+
+        $this->assertDatabaseHas('oauth_clients', [
+            'id' => $created->json('client_id'),
+            'registration_access_token' => null,
+        ]);
+    }
+
+    public function test_a_user_without_a_team_cannot_create_a_client(): void
+    {
+        $this->actingAs(User::factory()->create())->postJson('/oauth/clients', [
+            'client_name' => 'Orphan',
+            'redirect_uris' => ['https://app.example.com/cb'],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['team_id']);
+
+        $this->assertDatabaseCount('oauth_clients', 0);
+    }
 }
