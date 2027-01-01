@@ -257,11 +257,44 @@ refresh tokens, the same as a `PUT` to its `registration_client_uri`.
 aut.hair can protect any containerized app behind a reverse proxy without the app
 knowing anything about authentication — the Authentik "outpost" model. The proxy
 (Traefik `forwardAuth`, nginx `auth_request`, Caddy `forward_auth`) calls aut.hair
-on every request; aut.hair answers `200` (with `X-authentik-username/email/groups`
-headers), `302` to login, or `403`. The endpoint and header names match Authentik's
+on every request; aut.hair answers `200` (with the identity headers below), `302` to
+login, or `403`. The endpoint and header names match Authentik's
 nginx outpost, so an existing `forwardAuth` config only needs its address repointed.
 
 Verify endpoint: `GET /outpost.goauthentik.io/auth/nginx`
+
+### Identity headers
+
+| Header | Value |
+| --- | --- |
+| `X-authentik-username` | The user's email address |
+| `X-authentik-email` | The same email address |
+| `X-authentik-groups` | Ids of the user's teams that give access to this app, joined with `\|` |
+
+They are sent only with a `200`, and only for a verified email address. Users can change
+their own email, so until they verify the new one they get a `403` from every protected
+app. Without that check, they could enter someone else's address and be signed in as them.
+
+The `403` names the page to verify on, `/email/verify` on aut.hair. Traefik shows that
+message; nginx's `auth_request` shows its own 403 page instead.
+
+### Verifying users without working mail
+
+Verification normally happens through an emailed link. If aut.hair can't send mail,
+people who register on the web or change their email stay unverified. Changing the email
+back does not undo it. Users created with `make:user` start out verified.
+
+Once you have checked that an address belongs to the person using it, verify it yourself:
+
+```bash
+bin/sail artisan user:verify someone@example.com
+```
+
+Before upgrading from a release without this check, list the users it will refuse:
+
+```bash
+bin/sail artisan tinker --execute="echo App\Models\User::whereNull('email_verified_at')->pluck('email')->implode(PHP_EOL);"
+```
 
 ### Deployment posture (read this first)
 
@@ -334,4 +367,4 @@ team plus any explicitly allowed teams. There are three ways an app gets registe
   allow-list, at which point it goes live.
 
 Only an `approved` + `enabled` app whose owner/allow-list intersects the user's teams
-returns `200`. See `config/forward-auth.php` for all knobs.
+returns `200`, and only if the user's email is verified. See `config/forward-auth.php` for all knobs.
