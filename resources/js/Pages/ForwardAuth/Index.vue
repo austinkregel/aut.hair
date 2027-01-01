@@ -162,7 +162,7 @@ const reject = async (app) => {
                             Protected apps
                         </h3>
                         <p class="mt-1 text-sm text-slate-500 dark:text-slate-300">
-                            Live apps. A user is let in when one of their teams is the owner or on the allow-list; their team ids are sent as <span class="font-mono">X-authentik-groups</span>.
+                            Live apps. A user is let in when their email is verified and one of their teams is the owner or on the allow-list; their team ids are sent as <span class="font-mono">X-authentik-groups</span>.
                         </p>
                     </div>
 

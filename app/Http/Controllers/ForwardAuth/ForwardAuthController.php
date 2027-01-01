@@ -23,7 +23,8 @@ use Symfony\Component\HttpFoundation\Response;
  *          copies the X-authentik-* response headers onto the upstream request.
  *   - 302  no session — redirect the browser to aut.hair login, then back to the
  *          originally requested URL.
- *   - 403  unregistered host (fail closed) OR authenticated-but-not-entitled.
+ *   - 403  unregistered host (fail closed), authenticated-but-not-entitled, OR the
+ *          user's email address is unverified.
  *
  * The endpoint is a GET so it is exempt from CSRF. It must NOT use the `auth`
  * middleware: that throws AuthenticationException instead of letting us return a
@@ -60,11 +61,25 @@ class ForwardAuthController extends Controller
         if (! $user) {
             $request->session()->put('url.intended', $this->returnUrl($request, $host));
 
-            return redirect()->to($this->loginUrl());
+            return redirect()->to($this->canonicalUrl('login'));
         }
 
         if (! $app->allowsUser($user)) {
             return response('Forbidden: you do not have access to this app.', 403);
+        }
+
+        // The app signs in whoever these headers name, and a user can change their own
+        // email to any address no other user here has. Until they prove it is theirs,
+        // sending it would let them into the app as the person it belongs to.
+        //
+        // A 403 and not a redirect to the verification page: nginx's auth_request treats
+        // any refusal but 401 and 403 as an error, and an app's background requests would
+        // be sent to an HTML page.
+        if (! $user->hasVerifiedEmail()) {
+            return response(
+                'Forbidden: verify your email address at '.$this->canonicalUrl('verification.notice').' to use this app.',
+                403
+            );
         }
 
         return response('', 200, [
@@ -206,15 +221,15 @@ class ForwardAuthController extends Controller
     }
 
     /**
-     * aut.hair's own login URL.
+     * The URL of one of aut.hair's own pages.
      *
-     * Built from config('app.url'), NOT route('login'): Traefik forwards the
+     * Built from config('app.url'), NOT route($name): Traefik forwards the
      * protected app's host as X-Forwarded-Host (trustForwardHeader), which
      * poisons the URL generator's host — route('login') would point at the app,
      * which does not serve login. The IdP login lives at aut.hair's canonical URL.
      */
-    protected function loginUrl(): string
+    protected function canonicalUrl(string $name): string
     {
-        return rtrim(config('app.url'), '/').route('login', absolute: false);
+        return rtrim(config('app.url'), '/').route($name, absolute: false);
     }
 }
