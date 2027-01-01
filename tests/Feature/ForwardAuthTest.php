@@ -6,6 +6,9 @@ use App\Models\ProxyApp;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class ForwardAuthTest extends TestCase
@@ -94,6 +97,66 @@ class ForwardAuthTest extends TestCase
         $response->assertHeader('X-authentik-username', $owner->email);
         $response->assertHeader('X-authentik-email', $owner->email);
         $response->assertHeader('X-authentik-groups', (string) $team->id);
+    }
+
+    public function test_changing_email_to_an_unverified_address_is_refused(): void
+    {
+        Notification::fake();
+        $team = Team::factory()->create(['personal_team' => false]);
+        $user = $team->owner;
+        ProxyApp::factory()->create(['host' => 'app.example.com', 'team_id' => $team->id]);
+
+        $this->actingAs($user)
+            ->put('/user/profile-information', ['name' => $user->name, 'email' => 'someone-else@example.com'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('someone-else@example.com', $user->fresh()->email);
+
+        $response = $this->actingAs($user->fresh())
+            ->get(self::VERIFY, $this->forwarded('app.example.com'));
+
+        $this->assertRefusedAsUnverified($response);
+    }
+
+    public function test_user_who_never_verified_their_email_is_refused(): void
+    {
+        $owner = User::factory()->unverified()->create();
+        $team = Team::factory()->create(['personal_team' => false, 'user_id' => $owner->id]);
+        ProxyApp::factory()->create(['host' => 'app.example.com', 'team_id' => $team->id]);
+
+        $response = $this->actingAs($owner)
+            ->get(self::VERIFY, $this->forwarded('app.example.com'));
+
+        $this->assertRefusedAsUnverified($response);
+    }
+
+    public function test_verifying_the_new_email_restores_access(): void
+    {
+        $owner = User::factory()->unverified()->create();
+        $team = Team::factory()->create(['personal_team' => false, 'user_id' => $owner->id]);
+        ProxyApp::factory()->create(['host' => 'app.example.com', 'team_id' => $team->id]);
+
+        $this->actingAs($owner)->get(URL::temporarySignedRoute(
+            'verification.verify',
+            now()->addMinutes(60),
+            ['id' => $owner->id, 'hash' => sha1($owner->email)]
+        ))->assertRedirect();
+
+        $this->get(self::VERIFY, $this->forwarded('app.example.com'))
+            ->assertOk()
+            ->assertHeader('X-authentik-email', $owner->email);
+    }
+
+    /**
+     * A 403 that names the page to verify on, at aut.hair's own address rather than the
+     * protected app's, and identifies nobody to the app.
+     */
+    private function assertRefusedAsUnverified(TestResponse $response): void
+    {
+        $response->assertForbidden();
+        $response->assertSee(rtrim(config('app.url'), '/').'/email/verify');
+        $response->assertHeaderMissing('X-authentik-username');
+        $response->assertHeaderMissing('X-authentik-email');
+        $response->assertHeaderMissing('X-authentik-groups');
     }
 
     public function test_granted_team_member_is_allowed(): void
