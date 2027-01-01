@@ -36,6 +36,9 @@ class UserEntity implements IdentityEntityInterface
         return [
             'name' => $this->user->name,
             'email' => $this->user->email,
+            // Users can change their email to an address that isn't theirs, so an app
+            // must be able to tell whether this one was verified.
+            'email_verified' => $this->user->hasVerifiedEmail(),
         ];
     }
 }
