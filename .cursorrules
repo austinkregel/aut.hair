@@ -8,6 +8,7 @@
 - Signing: ID tokens MUST be RS256; JWKS MUST expose the matching key (n/e/kty/use/kid/alg) and kid must match the ID token header.
 - Flows: Only authorization_code (and refresh) issue ID tokens; no implicit/hybrid/device/password/client_credentials ID tokens.
 - Required ID token claims: iss, sub, aud, exp, iat, auth_time. Include nonce if provided in the auth request/code. Include at_hash when an access token is issued alongside the ID token.
+- ID token user claims, gated by scopes: profile → name, email → email/email_verified. Never send email without email_verified: users can change their email to an address they haven't proved is theirs.
 - Nonce: propagate from auth request → auth code → ID token.
 - PKCE: Require S256; plain is not allowed. Discovery must list only ["S256"] for code_challenge_methods_supported.
 - max_age/auth_time: Record auth_time at login; if max_age is supplied and (now - auth_time) > max_age, force re-auth (e.g., redirect to login).

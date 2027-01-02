@@ -13,9 +13,9 @@ use Laravel\Passport\Client as PassportClient;
  * `CheckOAuthTeamAccess` already refuses `/oauth/authorize` for a user whose
  * teams are not entitled to the client, so a relying party knows an issued
  * token implies entitlement *at the moment it was issued*. It has no way to
- * learn anything beyond that: the id_token carries only name/email
- * (`UserEntity::getClaims`) and `/api/userinfo` adds only picture and
- * email_verified. A relying party that wants to gate its own privileged
+ * learn anything beyond that: the id_token carries only name, email and
+ * email_verified (`UserEntity::getClaims`) and `/api/userinfo` adds only
+ * picture. A relying party that wants to gate its own privileged
  * actions — a remote shell, a fleet-wide config push — therefore has nothing
  * to gate on, and re-checking entitlement after login is impossible.
  *
